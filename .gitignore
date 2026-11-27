@@ -2,6 +2,8 @@
 node_modules/
 dist/
 .vite/
+.venv/
+__pycache__/
 .env
 .env.*
 !.env.example
