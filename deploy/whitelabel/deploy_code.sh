@@ -4,7 +4,7 @@
 # White-Label PBX & Billing System - Code Deployment & PM2 Hosting Script
 # ==============================================================================
 # This script pulls/clones application repositories into /opt/, builds the
-# portal, and runs services under PM2/systemd. Use --voicemail-only on an
+# portal, and runs services under PM2. Use --voicemail-only on an
 # existing host to avoid restarting unrelated billing and WebRTC services.
 # ==============================================================================
 
@@ -90,18 +90,16 @@ deploy_repo() {
 deploy_voicemail() {
   local backend_dir="${TARGET_DIR}/pbx-whitelable/backend"
   local frontend_dir="${TARGET_DIR}/pbx-whitelable/frontend"
-  local worker_dir="${TARGET_DIR}/cdr-whitelabel/voicemail_ingester"
+  local deploy_dir="${TARGET_DIR}/pbx-whitelable/deploy/whitelabel"
+  local worker_dir="$deploy_dir/voicemail_ingester"
   local worker_env="/etc/pbx-voicemail-ingester.env"
   local routing_env="/opt/pbx_app/.env"
   local freeswitch_gid
 
-  # The generic deployment must not overwrite the existing JSON-CDR process
-  # definitions. Only the voicemail worker is installed from this checkout.
+  # The generic deployment must not overwrite existing JSON-CDR processes.
   if [ "$VOICEMAIL_ONLY" -eq 1 ]; then
     deploy_repo "git@github.com:balatrix-com/pbx-whitelable.git" "pbx-whitelable"
   fi
-  deploy_repo "git@github.com:balatrix-com/cdr-whitelabel.git" "cdr-whitelabel"
-  deploy_repo "git@github.com:balatrix-com/t2-kam-whitlable.git" "t2-kam-whitlable"
 
   [ -f "$backend_dir/.env" ] || { echo "Configure $backend_dir/.env before deployment" >&2; return 1; }
   [ -f "$routing_env" ] || { echo "Configure $routing_env before deployment" >&2; return 1; }
@@ -113,6 +111,10 @@ deploy_voicemail() {
   [ -d /var/lib/pbx-voicemail/incoming ] || { echo "Voicemail storage is missing" >&2; return 1; }
   command -v ffmpeg >/dev/null && command -v ffprobe >/dev/null || {
     echo "Run install_dependencies.sh --voicemail-only to install ffmpeg/ffprobe" >&2
+    return 1
+  }
+  command -v setpriv >/dev/null || {
+    echo "Run install_dependencies.sh --voicemail-only to install setpriv" >&2
     return 1
   }
   for prompt in voicemail_default.wav voicemail_full.wav voicemail_beep.wav; do
@@ -176,7 +178,7 @@ deploy_voicemail() {
   fi
   "$worker_dir/.venv/bin/pip" install -r "$worker_dir/requirements.txt"
   "$VENV_PIP" install python-dotenv
-  "$VENV_PYTHON" -m py_compile "${TARGET_DIR}/t2-kam-whitlable/t_2002.py"
+  "$VENV_PYTHON" -m py_compile "$deploy_dir/t_2002.py"
 
   # The backend resolves the freeswitch group's ID locally; retire the old setting.
   sed -i '/^VOICEMAIL_SHARED_GID=/d' "$backend_dir/.env"
@@ -192,7 +194,7 @@ deploy_voicemail() {
   npm run build
 
   # PM2 fscurl executes this deployed path, not the Git checkout directly.
-  install -o root -g root -m 0644 "${TARGET_DIR}/t2-kam-whitlable/t_2002.py" /opt/pbx_app/t_2002.py
+  install -o root -g root -m 0644 "$deploy_dir/t_2002.py" /opt/pbx_app/t_2002.py
 
   if pm2 describe fscurl >/dev/null 2>&1; then
     pm2 restart fscurl --update-env
@@ -206,11 +208,16 @@ deploy_voicemail() {
     pm2 start dist/src/main.js --name pbx-backend
   fi
 
-  install -o root -g root -m 0644 "$worker_dir/voicemail-ingester.service.example" /etc/systemd/system/voicemail-ingester.service
-  systemctl daemon-reload
-  systemctl enable voicemail-ingester
-  systemctl restart voicemail-ingester
-  systemctl is-active --quiet voicemail-ingester || { journalctl -u voicemail-ingester -n 30 --no-pager; return 1; }
+  # Only one ingester may consume a recording. Retire a prior systemd copy.
+  if systemctl cat voicemail-ingester >/dev/null 2>&1; then
+    systemctl stop voicemail-ingester
+    systemctl disable voicemail-ingester
+  fi
+  pm2 delete voicemail-ingester 2>/dev/null || true
+  pm2 start "$deploy_dir/run_voicemail_ingester.sh" \
+    --name voicemail-ingester --interpreter /bin/bash --cwd "$worker_dir"
+  sleep 2
+  pm2 jlist | node -e 'const apps=JSON.parse(require("fs").readFileSync(0,"utf8")); const worker=apps.find(app=>app.name==="voicemail-ingester"); if(worker?.pm2_env?.status!=="online"){console.error("voicemail-ingester is not online in PM2"); process.exit(1)}'
 
   echo "Voicemail deployed. If older greetings lack names, preview matches with:"
   echo "  cd $backend_dir && node --env-file=.env scripts/reconcile-voicemail-greetings.js"
@@ -219,8 +226,6 @@ deploy_voicemail() {
 
 if [ "$VOICEMAIL_ONLY" -eq 1 ]; then
   deploy_voicemail
-  # Never save an incomplete PM2 list after the old ESL writers were retired.
-  pm2 jlist | node -e 'const apps=JSON.parse(require("fs").readFileSync(0,"utf8")); const needed=["cdr-collector","cdr-promoter","live-call-updater"]; const missing=needed.filter(name=>!apps.some(app=>app.name===name&&app.pm2_env?.status==="online")); if(missing.length){console.error("JSON-CDR services not online: "+missing.join(", ")); process.exit(1)}'
   pm2 save
   exit 0
 fi
@@ -231,8 +236,7 @@ fi
 deploy_repo "git@github.com:balatrix-com/sub-billing-whitelable.git" "sub-billing-whitelable"
 deploy_repo "git@github.com:balatrix-com/pbx-whitelable.git" "pbx-whitelable"
 deploy_repo "git@github.com:balatrix-com/webrtc.git" "webrtc"
-# The cdr-whitelabel checkout is pulled in deploy_voicemail for its worker;
-# existing JSON CDR collector/promoter and ESL Redis updater PM2 definitions
+# Existing JSON CDR collector/promoter and ESL Redis updater PM2 definitions
 # are not replaced by this generic script.
 deploy_repo "git@github.com:balatrix-com/bal_analysis.git" "bal_analysis"
 deploy_repo "git@github.com:balatrix-com/billing.git" "billing" "billing-whitelable"
@@ -319,7 +323,7 @@ fi
 pm2 delete livecalls-to-cdr 2>/dev/null || true
 # Keep the already-cut-over cdr-collector, cdr-promoter and live-call-updater
 # process definitions. Their private env files and cutover fence are managed
-# by cdr-whitelable/deploy/cutover-checklist.md, not this generic script.
+# by the separate CDR cutover, not this generic script.
 
 # ==============================================================================
 # Step 8: Host Billing Analysis API

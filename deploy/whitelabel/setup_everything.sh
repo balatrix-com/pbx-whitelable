@@ -67,7 +67,7 @@ setup_voicemail() {
     fi
   done
   echo "FreeSWITCH can keep its existing -u freeswitch -g freeswitch service command."
-  echo "If existing voicemail files have older permissions, follow cdr-whitelabel/voicemail_ingester/README.md before starting the worker."
+  echo "If existing voicemail files have older permissions, repair their freeswitch group access before starting the worker."
 }
 
 if [ "${1:-}" = "--voicemail-only" ]; then
