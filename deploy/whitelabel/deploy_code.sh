@@ -92,7 +92,7 @@ deploy_voicemail() {
   local frontend_dir="${TARGET_DIR}/pbx-whitelable/frontend"
   local deploy_dir="${TARGET_DIR}/pbx-whitelable/deploy/whitelabel"
   local worker_dir="${TARGET_DIR}/cdr-whitelable/voicemail_ingester"
-  local worker_env="/etc/pbx-voicemail-ingester.env"
+  local worker_env="$worker_dir/.env"
   local routing_env freeswitch_gid fscurl_name fscurl_path
 
   # The generic deployment must not overwrite existing JSON-CDR processes.
@@ -121,10 +121,6 @@ deploy_voicemail() {
     echo "Run install_dependencies.sh --voicemail-only to install ffmpeg/ffprobe" >&2
     return 1
   }
-  command -v setpriv >/dev/null || {
-    echo "Run install_dependencies.sh --voicemail-only to install setpriv" >&2
-    return 1
-  }
   for prompt in voicemail_default.wav voicemail_full.wav voicemail_beep.wav; do
     runuser -u freeswitch -- test -r "/opt/ivr_audio/system/$prompt" || {
       echo "FreeSWITCH cannot read /opt/ivr_audio/system/$prompt" >&2
@@ -140,12 +136,7 @@ deploy_voicemail() {
     }
   '
 
-  if [ ! -f "$worker_env" ]; then
-    install -o root -g root -m 0600 "$worker_dir/.env.example" "$worker_env"
-    echo "Created $worker_env. Set the real ESL and PBX database credentials, then rerun." >&2
-    return 1
-  fi
-  chown root:root "$worker_env"
+  [ -f "$worker_env" ] || { echo "Configure $worker_env before deployment" >&2; return 1; }
   chmod 0600 "$worker_env"
   node --env-file="$worker_env" -e '
     if (process.env.VOICEMAIL_STORAGE_ROOT && process.env.VOICEMAIL_STORAGE_ROOT !== "/var/lib/pbx-voicemail") {
@@ -220,8 +211,8 @@ deploy_voicemail() {
     systemctl disable voicemail-ingester
   fi
   pm2 delete voicemail-ingester 2>/dev/null || true
-  pm2 start "$worker_dir/run_pm2.py" \
-    --name voicemail-ingester --interpreter /usr/bin/python3 --cwd "$worker_dir"
+  pm2 start "$worker_dir/worker.py" \
+    --name voicemail-ingester --interpreter "$worker_dir/.venv/bin/python" --cwd "$worker_dir"
   sleep 2
   pm2 jlist | node -e 'const apps=JSON.parse(require("fs").readFileSync(0,"utf8")); const worker=apps.find(app=>app.name==="voicemail-ingester"); if(worker?.pm2_env?.status!=="online"){console.error("voicemail-ingester is not online in PM2"); process.exit(1)}'
 
