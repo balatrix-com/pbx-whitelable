@@ -93,13 +93,20 @@ deploy_voicemail() {
   local deploy_dir="${TARGET_DIR}/pbx-whitelable/deploy/whitelabel"
   local worker_dir="$deploy_dir/voicemail_ingester"
   local worker_env="/etc/pbx-voicemail-ingester.env"
-  local routing_env="/opt/pbx_app/.env"
-  local freeswitch_gid
+  local routing_env freeswitch_gid fscurl_name fscurl_path
 
   # The generic deployment must not overwrite existing JSON-CDR processes.
   if [ "$VOICEMAIL_ONLY" -eq 1 ]; then
     deploy_repo "git@github.com:balatrix-com/pbx-whitelable.git" "pbx-whitelable"
   fi
+
+  fscurl_name=$(pm2 jlist | node -e 'const a=JSON.parse(require("fs").readFileSync(0,"utf8")).filter(x=>["fscurl","fscurl2"].includes(x.name)); if(a.length>1){console.error("Both fscurl and fscurl2 are registered; choose one before deploying voicemail"); process.exit(1)} console.log(a[0]?.name||"")')
+  fscurl_path=$(pm2 jlist | node -e 'const name=process.argv[1]; const a=JSON.parse(require("fs").readFileSync(0,"utf8")).find(x=>x.name===name); console.log(a?.pm2_env?.pm_exec_path||"")' "$fscurl_name")
+  case "$fscurl_path" in
+    ""|/opt/pbx_app/t_2002.py) routing_env=/opt/pbx_app/.env ;;
+    /opt/t2-kam-whitlable/t_2002.py) routing_env=/opt/t2-kam-whitlable/.env ;;
+    *) echo "$fscurl_name runs $fscurl_path; refusing to replace a different script" >&2; return 1 ;;
+  esac
 
   [ -f "$backend_dir/.env" ] || { echo "Configure $backend_dir/.env before deployment" >&2; return 1; }
   [ -f "$routing_env" ] || { echo "Configure $routing_env before deployment" >&2; return 1; }
@@ -166,14 +173,6 @@ deploy_voicemail() {
     fi
   fi
 
-  local fscurl_name fscurl_path
-  fscurl_name=$(pm2 jlist | node -e 'const a=JSON.parse(require("fs").readFileSync(0,"utf8")).filter(x=>["fscurl","fscurl2"].includes(x.name)); if(a.length>1){console.error("Both fscurl and fscurl2 are registered; choose one before deploying voicemail"); process.exit(1)} console.log(a[0]?.name||"")')
-  fscurl_path=$(pm2 jlist | node -e 'const name=process.argv[1]; const a=JSON.parse(require("fs").readFileSync(0,"utf8")).find(x=>x.name===name); console.log(a?.pm2_env?.pm_exec_path||"")' "$fscurl_name")
-  if [ -n "$fscurl_path" ] && [ "$fscurl_path" != "/opt/pbx_app/t_2002.py" ]; then
-    echo "$fscurl_name runs $fscurl_path; refusing to replace a different script" >&2
-    return 1
-  fi
-
   if [ ! -x "$worker_dir/.venv/bin/python" ]; then
     python3 -m venv "$worker_dir/.venv"
   fi
@@ -194,8 +193,13 @@ deploy_voicemail() {
   npm ci
   npm run build
 
-  # PM2 fscurl executes this deployed path, not the Git checkout directly.
-  install -o root -g root -m 0644 "$deploy_dir/t_2002.py" /opt/pbx_app/t_2002.py
+  if [ "$fscurl_path" = /opt/t2-kam-whitlable/t_2002.py ]; then
+    git -C /opt/t2-kam-whitlable pull --ff-only
+    grep -q 'voicemail_entry_allowed' "$fscurl_path" || { echo "XML-CURL checkout lacks voicemail routing" >&2; return 1; }
+    "$VENV_PYTHON" -m py_compile "$fscurl_path"
+  else
+    install -o root -g root -m 0644 "$deploy_dir/t_2002.py" /opt/pbx_app/t_2002.py
+  fi
 
   if [ -n "$fscurl_name" ]; then
     pm2 restart "$fscurl_name" --update-env
