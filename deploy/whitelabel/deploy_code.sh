@@ -166,10 +166,11 @@ deploy_voicemail() {
     fi
   fi
 
-  local fscurl_path
-  fscurl_path=$(pm2 jlist | node -e 'const a=JSON.parse(require("fs").readFileSync(0,"utf8")).find(x=>x.name==="fscurl"); console.log(a?.pm2_env?.pm_exec_path||"")')
+  local fscurl_name fscurl_path
+  fscurl_name=$(pm2 jlist | node -e 'const a=JSON.parse(require("fs").readFileSync(0,"utf8")).filter(x=>["fscurl","fscurl2"].includes(x.name)); if(a.length>1){console.error("Both fscurl and fscurl2 are registered; choose one before deploying voicemail"); process.exit(1)} console.log(a[0]?.name||"")')
+  fscurl_path=$(pm2 jlist | node -e 'const name=process.argv[1]; const a=JSON.parse(require("fs").readFileSync(0,"utf8")).find(x=>x.name===name); console.log(a?.pm2_env?.pm_exec_path||"")' "$fscurl_name")
   if [ -n "$fscurl_path" ] && [ "$fscurl_path" != "/opt/pbx_app/t_2002.py" ]; then
-    echo "fscurl runs $fscurl_path; refusing to replace a different script" >&2
+    echo "$fscurl_name runs $fscurl_path; refusing to replace a different script" >&2
     return 1
   fi
 
@@ -196,8 +197,8 @@ deploy_voicemail() {
   # PM2 fscurl executes this deployed path, not the Git checkout directly.
   install -o root -g root -m 0644 "$deploy_dir/t_2002.py" /opt/pbx_app/t_2002.py
 
-  if pm2 describe fscurl >/dev/null 2>&1; then
-    pm2 restart fscurl --update-env
+  if [ -n "$fscurl_name" ]; then
+    pm2 restart "$fscurl_name" --update-env
   else
     pm2 start /opt/pbx_app/t_2002.py --name fscurl --interpreter "$VENV_PYTHON" --cwd /opt/pbx_app
   fi

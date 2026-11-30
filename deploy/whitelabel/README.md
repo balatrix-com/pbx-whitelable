@@ -21,7 +21,7 @@ pm2 status
 pm2 logs voicemail-ingester --lines 50
 ```
 
-The deployment applies Prisma migrations, regenerates Prisma Client, builds the PBX backend and frontend, updates `/opt/pbx_app/t_2002.py`, restarts `fscurl` and `pbx-backend`, and starts the ingester under PM2. It stops and disables any previous `voicemail-ingester` systemd unit to avoid two copies. It leaves any existing CDR collector, promoter, Redis live-call updater, billing, and WebRTC PM2 definitions intact. It stops if a required migration, build, prompt, or credential is missing.
+The deployment applies Prisma migrations, regenerates Prisma Client, builds the PBX backend and frontend, updates `/opt/pbx_app/t_2002.py`, restarts the existing `fscurl` or `fscurl2` process and `pbx-backend`, and starts the ingester under PM2. It refuses to deploy if both XML-CURL names exist or the existing process runs a different script. It stops and disables any previous `voicemail-ingester` systemd unit to avoid two copies. It leaves any existing CDR collector, promoter, Redis live-call updater, billing, and WebRTC PM2 definitions intact. It stops if a required migration, build, prompt, or credential is missing.
 
 For older custom greetings whose Audio Library names were not recorded, preview the optional recovery matches after deployment:
 
