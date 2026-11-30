@@ -2,11 +2,13 @@ import api from './api';
 
 export const walletService = {
     getWallet: async () => {
-        const [wallet, transactions] = await Promise.all([
-            api.get('/wallet'),
-            api.get('/wallet/transactions')
-        ]);
-        return { ...wallet.data, transactions: transactions.data };
+        const response = await api.get('/wallet');
+        return response.data;
+    },
+
+    getTransactions: async () => {
+        const response = await api.get('/wallet/transactions');
+        return response.data;
     },
 
     getSubscription: async (tenantId, params = {}) => {

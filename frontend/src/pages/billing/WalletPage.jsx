@@ -37,6 +37,10 @@ const WalletPage = () => {
                     <p className="text-gray-500 dark:text-slate-400 mt-1 font-medium text-sm md:text-base">View your account balance, credit limit, and transaction history</p>
                 </div>
                 <div className="flex flex-col sm:flex-row gap-4 items-stretch sm:items-center">
+                    <button type="button" onClick={refreshWallet} disabled={walletRefreshing}
+                        className="inline-flex items-center justify-center gap-2 rounded-xl border border-slate-300 bg-white px-4 py-2.5 text-sm font-bold text-slate-700 hover:bg-slate-50 disabled:opacity-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary-600">
+                        <RefreshCw size={16} className={walletRefreshing ? 'animate-spin' : ''} /> Refresh
+                    </button>
                     <button
                         onClick={() => navigate('/subscriptions')}
                         className="inline-flex items-center justify-center gap-2 rounded-xl bg-white dark:bg-slate-900 px-4 py-2.5 text-sm font-bold text-gray-700 dark:text-slate-200 shadow-sm ring-1 ring-inset ring-gray-300 dark:ring-slate-700 hover:bg-gray-50 dark:hover:bg-slate-800 transition-all focus:outline-none w-full sm:w-auto"

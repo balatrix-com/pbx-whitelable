@@ -242,10 +242,10 @@ const AdminDashboard = () => {
                             <button
                                 onClick={() => refreshWallet()}
                                 disabled={refreshing}
-                                className={`p-1.5 rounded-lg hover:bg-gray-100 transition-colors text-gray-400 hover:text-primary-600 ${refreshing ? 'animate-spin' : ''}`}
-                                title="Refresh balance"
+                                className="inline-flex items-center gap-1 rounded-lg border border-slate-300 px-2 py-1 text-xs font-semibold text-slate-700 hover:bg-gray-100 disabled:opacity-50"
+                                title="Refresh dashboard billing data"
                             >
-                                <RefreshCw className="h-4 w-4" />
+                                <RefreshCw className={`h-4 w-4 ${refreshing ? 'animate-spin' : ''}`} /> Refresh
                             </button>
                         </div>
                         <div className="mt-2 flex flex-col">

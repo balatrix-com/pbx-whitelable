@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
-import { useSubscriptionQuery, useWalletQuery } from '../../hooks/useBillingQueries';
+import { useSubscriptionQuery, useWalletBalanceQuery } from '../../hooks/useBillingQueries';
 import { subscriptionService } from '../../services/subscription.service';
 import { plansService } from '../../services/plans.service';
 import { useToast } from '../../context/ToastContext';
@@ -51,7 +51,7 @@ const PlansPage = () => {
 
     // Active Subscription & Wallet Data
     const { data: subscription, isLoading: subLoading, refetch: refetchSubscription } = useSubscriptionQuery(effectiveTenantId);
-    const { data: wallet, refetch: refetchWallet } = useWalletQuery(effectiveTenantId);
+    const { data: wallet, refetch: refetchWallet } = useWalletBalanceQuery(effectiveTenantId, { refetchOnMount: 'always' });
 
     // Plans List State
     const [plans, setPlans] = useState([]);

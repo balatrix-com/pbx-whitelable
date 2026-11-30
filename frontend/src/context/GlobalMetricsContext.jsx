@@ -1,9 +1,8 @@
 import React, { createContext, useContext, useState, useEffect, useMemo } from 'react';
 import { io } from 'socket.io-client';
 import { useAuth } from './AuthContext';
-import { walletService } from '../services/wallet.service';
 import telecomService from '../services/telecom.service';
-import { useWalletQuery } from '../hooks/useBillingQueries';
+import { useWalletBalanceQuery } from '../hooks/useBillingQueries';
 
 const GlobalMetricsContext = createContext(null);
 
@@ -11,7 +10,7 @@ export const GlobalMetricsProvider = ({ children }) => {
     const { user, isAuthenticated } = useAuth();
 
     // Metrics State
-    const { data: walletData } = useWalletQuery();
+    const { data: walletData } = useWalletBalanceQuery();
     const balance = walletData?.balance || 0;
     const [activeCalls, setActiveCalls] = useState([]);
     // The live-call updater has no queue membership data yet.

@@ -1,35 +1,39 @@
 import { useState, useEffect } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
-import { Loader2, ArrowLeft, Settings as SettingsIcon, PhoneForwarded, Hash, Key, Mail } from 'lucide-react';
+import { Loader2, ArrowLeft, Settings as SettingsIcon, PhoneForwarded, Hash, Key, Mail, RefreshCw } from 'lucide-react';
 import api from '../../../services/api';
 import { telecomService } from '../../../services/telecom.service';
 import { useAuth } from '../../../context/AuthContext';
+import { useVoicemailCapabilities } from '../../../hooks/useVoicemailCapabilities';
 
 function ExtensionVoicemailPanel({ extensionId, extensionName, forwardAllEnabled }) {
     const { user } = useAuth();
     const canManage = user?.role === 'ADMIN' || user?.role === 'SUPER_ADMIN';
     const navigate = useNavigate();
-    const [capabilities, setCapabilities] = useState(null);
+    const { data: capabilities, refetch: refreshCapabilities } = useVoicemailCapabilities({ refetchOnMount: 'always' });
     const [boxes, setBoxes] = useState([]);
     const [busy, setBusy] = useState(false);
+    const [refreshing, setRefreshing] = useState(false);
     const [error, setError] = useState('');
 
     const refresh = async () => {
-        const capabilityResponse = await api.get('/telecom/voicemail/capabilities');
-        setCapabilities(capabilityResponse.data);
-        if (capabilityResponse.data.enabled) {
-            const boxResponse = await api.get('/telecom/voicemail/boxes');
-            setBoxes(boxResponse.data || []);
-        }
+        const boxResponse = await api.get('/telecom/voicemail/boxes');
+        setBoxes(boxResponse.data || []);
     };
 
     useEffect(() => {
-        const check = () => refresh().catch(() => setCapabilities(null));
-        check();
-        const timer = window.setInterval(check, 30000);
-        window.addEventListener('focus', check);
-        return () => { window.clearInterval(timer); window.removeEventListener('focus', check); };
-    }, [extensionId]);
+        if (capabilities?.enabled) refresh().catch(() => setError('Could not load mailbox'));
+    }, [extensionId, capabilities?.enabled]);
+
+    const handleRefresh = async () => {
+        setRefreshing(true); setError('');
+        try {
+            const result = await refreshCapabilities();
+            if (result.error) throw result.error;
+            if (result.data?.enabled) await refresh();
+        } catch (e) { setError(e.response?.data?.message || 'Could not refresh mailbox'); }
+        finally { setRefreshing(false); }
+    };
 
     if (!capabilities?.enabled) return null;
     const box = boxes.find(item => item.extensionId === extensionId);
@@ -65,8 +69,9 @@ function ExtensionVoicemailPanel({ extensionId, extensionName, forwardAllEnabled
                 {box && <span className="text-sm text-gray-600">Mailbox: {box.name} · {box.noAnswerSeconds}s no-answer timeout</span>}
                 <button type="button" className="text-sm font-semibold text-primary-700 underline"
                     onClick={() => navigate('/telecom/voicemail')}>Manage greeting and mailbox</button>
+                <button type="button" disabled={busy || refreshing} onClick={handleRefresh} className="inline-flex items-center gap-1 rounded-lg border px-3 py-2 text-sm font-semibold text-gray-700 hover:bg-gray-50 disabled:opacity-50"><RefreshCw size={14} className={refreshing ? 'animate-spin' : ''} />Refresh</button>
             </div>
-            {!box && <p className="text-sm text-amber-700">Mailbox is being provisioned. Refresh this page shortly.</p>}
+            {!box && <p className="text-sm text-amber-700">Mailbox is being provisioned. Use Refresh shortly.</p>}
         </div>
     </section>;
 }

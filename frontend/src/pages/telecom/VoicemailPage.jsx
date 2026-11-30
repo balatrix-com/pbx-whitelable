@@ -1,15 +1,16 @@
-import { useEffect, useState } from 'react';
-import { Download, Mail, Trash2 } from 'lucide-react';
+import { useCallback, useEffect, useState } from 'react';
+import { Download, Mail, RefreshCw, Trash2 } from 'lucide-react';
 import api from '../../services/api';
 import { Link } from 'react-router-dom';
 import { useAuth } from '../../context/AuthContext';
+import { useVoicemailCapabilities } from '../../hooks/useVoicemailCapabilities';
 
 const base = '/telecom/voicemail';
 
 export default function VoicemailPage() {
   const { user } = useAuth();
   const canManage = user?.role === 'ADMIN' || user?.role === 'SUPER_ADMIN';
-  const [capabilities, setCapabilities] = useState(null);
+  const { data: capabilities, isLoading: capabilitiesLoading, isError: capabilitiesError, refetch: refreshCapabilities } = useVoicemailCapabilities({ refetchOnMount: 'always' });
   const [boxes, setBoxes] = useState([]);
   const [messages, setMessages] = useState([]);
   const [boxId, setBoxId] = useState('');
@@ -19,12 +20,11 @@ export default function VoicemailPage() {
   const [playingId, setPlayingId] = useState('');
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
+  const [refreshing, setRefreshing] = useState(false);
   const [library, setLibrary] = useState([]);
 
-  const refresh = async () => {
-    const cap = (await api.get(`${base}/capabilities`)).data;
-    setCapabilities(cap);
-    if (!cap.enabled) return;
+  const refresh = useCallback(async () => {
+    if (!capabilities?.enabled) return;
     const [boxRes, messageRes, libraryRes] = await Promise.all([
       api.get(`${base}/boxes`), api.get(`${base}/messages`, { params: { ...(boxId ? { boxId } : {}), page } }),
       api.get('/telecom/audio/list'),
@@ -33,14 +33,22 @@ export default function VoicemailPage() {
     setMessages(messageRes.data?.items || []);
     setTotalMessages(messageRes.data?.total || 0);
     setLibrary(libraryRes.data?.files || []);
-  };
+  }, [capabilities?.enabled, boxId, page]);
 
   useEffect(() => {
     refresh().catch(e => setError(e.response?.data?.message || 'Could not load voicemail'));
-    const timer = window.setInterval(() => refresh().catch(() => setCapabilities(current => current ? { ...current, enabled: false } : current)), 30000);
-    return () => window.clearInterval(timer);
-  }, [boxId, page]);
+  }, [refresh]);
   useEffect(() => () => { if (audioUrl) URL.revokeObjectURL(audioUrl); }, [audioUrl]);
+
+  const handleRefresh = async () => {
+    setRefreshing(true); setError('');
+    try {
+      const result = await refreshCapabilities();
+      if (result.error) throw result.error;
+      if (result.data?.enabled) await refresh();
+    } catch (e) { setError(e.response?.data?.message || 'Could not refresh voicemail'); }
+    finally { setRefreshing(false); }
+  };
 
   const action = async (fn) => {
     setBusy(true); setError('');
@@ -74,12 +82,15 @@ export default function VoicemailPage() {
     } catch (e) { setError(e.response?.data?.message || 'Could not download message'); }
   };
 
-  if (!capabilities) return <div className="p-8">Loading voicemail…</div>;
-  if (!capabilities.enabled) return <div className="p-8">Voicemail is unavailable for this tenant.</div>;
+  if (capabilitiesLoading) return <div className="p-8">Loading voicemail…</div>;
+  if (capabilitiesError) return <div className="p-8" role="alert">Could not load voicemail. <button className="text-primary-700 underline" onClick={handleRefresh}>Retry</button></div>;
+  if (!capabilities) return <div className="p-8">Voicemail is unavailable.</div>;
+  if (!capabilities.enabled) return <div className="p-8">Voicemail is unavailable for this tenant. <button className="text-primary-700 underline" disabled={refreshing} onClick={handleRefresh}>Refresh</button></div>;
 
   return <div className="p-6 md:p-8 space-y-6 max-w-6xl mx-auto">
-    <div><h1 className="text-3xl font-bold text-slate-900 flex items-center gap-2"><Mail /> Voicemail</h1>
+    <div className="flex flex-wrap items-start justify-between gap-3"><div><h1 className="text-3xl font-bold text-slate-900 flex items-center gap-2"><Mail /> Voicemail</h1>
       <p className="text-slate-600">Manage mailboxes, choose greetings from your Audio Library, and listen to messages.</p></div>
+      <button type="button" onClick={handleRefresh} disabled={refreshing || busy} className="inline-flex items-center gap-2 rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary-600"><RefreshCw size={16} className={refreshing ? 'animate-spin' : ''} />Refresh</button></div>
     {error && <div role="alert" className="rounded border border-red-300 bg-red-50 p-3 text-red-800">{error}</div>}
     <section className="bg-white rounded-xl border p-5 space-y-4">
       <h2 className="text-xl font-semibold">Mailboxes ({boxes.length})</h2>

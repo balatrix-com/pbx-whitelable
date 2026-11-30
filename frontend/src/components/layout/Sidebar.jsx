@@ -43,7 +43,7 @@ import { Menu, Transition } from '@headlessui/react';
 import { Fragment, useState, useEffect } from 'react';
 import { UserProfileModal } from '../profile';
 import { getMediaUrl } from '../../utils/media.utils';
-import api from '../../services/api';
+import { useVoicemailCapabilities } from '../../hooks/useVoicemailCapabilities';
 
 const Sidebar = ({ isOpen, setIsOpen }) => {
     const { user, logout } = useAuth();
@@ -54,18 +54,10 @@ const Sidebar = ({ isOpen, setIsOpen }) => {
     const location = useLocation();
     const role = user?.role;
 
-    const [voicemailEnabled, setVoicemailEnabled] = useState(false);
-    useEffect(() => {
-        if (!user?.tenantId || !['ADMIN', 'SUPPORT'].includes(role)) { setVoicemailEnabled(false); return; }
-        let active = true;
-        const refresh = () => api.get('/telecom/voicemail/capabilities')
-            .then(response => { if (active) setVoicemailEnabled(!!response.data.enabled); })
-            .catch(() => { if (active) setVoicemailEnabled(false); });
-        refresh();
-        const timer = window.setInterval(refresh, 30000);
-        window.addEventListener('focus', refresh);
-        return () => { active = false; window.clearInterval(timer); window.removeEventListener('focus', refresh); };
-    }, [user?.tenantId, role]);
+    const { data: voicemailCapabilities } = useVoicemailCapabilities({
+        enabled: !!user?.tenantId && ['ADMIN', 'SUPPORT'].includes(role),
+    });
+    const voicemailEnabled = !!voicemailCapabilities?.enabled;
 
     const [isExtensionsOpen, setIsExtensionsOpen] = useState(
         location.pathname.startsWith('/extensions') || location.pathname.startsWith('/telecom/extensions')
