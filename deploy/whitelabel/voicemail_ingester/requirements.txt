@@ -1,3 +1,0 @@
-gevent==24.2.1
-greenswitch>=0.0.19
-psycopg2-binary==2.9.10

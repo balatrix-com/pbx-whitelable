@@ -91,7 +91,7 @@ deploy_voicemail() {
   local backend_dir="${TARGET_DIR}/pbx-whitelable/backend"
   local frontend_dir="${TARGET_DIR}/pbx-whitelable/frontend"
   local deploy_dir="${TARGET_DIR}/pbx-whitelable/deploy/whitelabel"
-  local worker_dir="$deploy_dir/voicemail_ingester"
+  local worker_dir="${TARGET_DIR}/cdr-whitelable/voicemail_ingester"
   local worker_env="/etc/pbx-voicemail-ingester.env"
   local routing_env freeswitch_gid fscurl_name fscurl_path
 
@@ -99,6 +99,7 @@ deploy_voicemail() {
   if [ "$VOICEMAIL_ONLY" -eq 1 ]; then
     deploy_repo "git@github.com:balatrix-com/pbx-whitelable.git" "pbx-whitelable"
   fi
+  deploy_repo "git@github.com:balatrix-com/cdr-whitelable.git" "cdr-whitelable"
 
   fscurl_name=$(pm2 jlist | node -e 'const a=JSON.parse(require("fs").readFileSync(0,"utf8")).filter(x=>["fscurl","fscurl2"].includes(x.name)); if(a.length>1){console.error("Both fscurl and fscurl2 are registered; choose one before deploying voicemail"); process.exit(1)} console.log(a[0]?.name||"")')
   fscurl_path=$(pm2 jlist | node -e 'const name=process.argv[1]; const a=JSON.parse(require("fs").readFileSync(0,"utf8")).find(x=>x.name===name); console.log(a?.pm2_env?.pm_exec_path||"")' "$fscurl_name")
@@ -219,8 +220,8 @@ deploy_voicemail() {
     systemctl disable voicemail-ingester
   fi
   pm2 delete voicemail-ingester 2>/dev/null || true
-  pm2 start "$deploy_dir/run_voicemail_ingester.sh" \
-    --name voicemail-ingester --interpreter /bin/bash --cwd "$worker_dir"
+  pm2 start "$worker_dir/run_pm2.py" \
+    --name voicemail-ingester --interpreter /usr/bin/python3 --cwd "$worker_dir"
   sleep 2
   pm2 jlist | node -e 'const apps=JSON.parse(require("fs").readFileSync(0,"utf8")); const worker=apps.find(app=>app.name==="voicemail-ingester"); if(worker?.pm2_env?.status!=="online"){console.error("voicemail-ingester is not online in PM2"); process.exit(1)}'
 
