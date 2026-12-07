@@ -99,6 +99,17 @@ export const telecomService = {
         return response.data;
     },
 
+    getCallTranscription: async (callUuid, tenantId) => {
+        const params = tenantId ? { tenantId } : undefined;
+        const response = await api.get(`/telecom/cdrs/${callUuid}/transcription`, { params });
+        return response.data;
+    },
+
+    getCallTranscriptionStatusesBatch: async (callIds, tenantId) => {
+        const response = await api.post('/telecom/cdrs/transcriptions/batch', { callIds, tenantId });
+        return response.data?.statuses || {};
+    },
+
     // Routing
     getRoutingOptions: async () => {
         const response = await api.get('/telecom/routing-options');

@@ -44,6 +44,7 @@ async function bootstrap() {
   app.use(express.json({
     verify: (req: any, res: any, buf: any, encoding: any) => {
       if (req.url === '/billing/webhook' || req.url === '/api/internal/extensions/sync-from-billing' ||
+          req.url === '/api/internal/transcription/call-completed' ||
           /^\/api\/tenants\/[^/]+\/sync-archive$/.test(req.url)) {
         req.rawBody = buf;
       }

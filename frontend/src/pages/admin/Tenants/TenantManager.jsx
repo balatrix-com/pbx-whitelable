@@ -1724,6 +1724,10 @@ const FeaturesTab = ({ tenant, onUpdate }) => {
         voicemailEnabled: false,
         voicemailBoxLimit: 0,
         voicemailStorageLimitMb: 0,
+        recordingAllowed: false,
+        recordingEnabled: false,
+        transcriptionEnabled: false,
+        transcriptionSyncStatus: 'SYNCED',
     });
     const [updatingFeature, setUpdatingFeature] = useState(null);
     const [tenantUsers, setTenantUsers] = useState([]);
@@ -1870,7 +1874,9 @@ const FeaturesTab = ({ tenant, onUpdate }) => {
                     });
                     setFeatures(prev => ({
                         ...prev,
-                        recordingAllowed: false
+                        recordingAllowed: false,
+                        recordingEnabled: false,
+                        transcriptionEnabled: false,
                     }));
                     onUpdate();
                 } catch (err) {
@@ -1879,6 +1885,34 @@ const FeaturesTab = ({ tenant, onUpdate }) => {
                 } finally {
                     setUpdatingFeature(null);
                 }
+            }
+            return;
+        }
+
+        if (key === 'transcriptionEnabled') {
+            const nextState = !features.transcriptionEnabled;
+            if (nextState && (!features.recordingAllowed || !features.recordingEnabled)) {
+                addToast('error', 'Call Recording must be active for this tenant before enabling Call Transcription.');
+                return;
+            }
+            setUpdatingFeature('transcriptionEnabled');
+            try {
+                const res = await api.patch(`/tenants/${tenant.id}/features`, {
+                    transcriptionEnabled: nextState,
+                });
+                setFeatures(prev => ({
+                    ...prev,
+                    ...(res.data || {}),
+                    transcriptionEnabled: nextState,
+                }));
+                addToast('success', nextState
+                    ? 'Call Transcription enabled for upcoming calls'
+                    : 'Call Transcription disabled');
+                onUpdate();
+            } catch (err) {
+                addToast('error', err?.response?.data?.message || 'Failed to update Call Transcription');
+            } finally {
+                setUpdatingFeature(null);
             }
             return;
         }
@@ -1981,6 +2015,13 @@ const FeaturesTab = ({ tenant, onUpdate }) => {
             description: 'Allow tenant administrators to toggle automatic call recording for extensions.',
             icon: Mic,
             color: 'text-blue-600 bg-blue-50 border-blue-100',
+        },
+        {
+            key: 'transcriptionEnabled',
+            title: 'AI Call Transcription',
+            description: 'Transcribe upcoming recorded calls automatically into structured JSON (requires Call Recording enabled first; excludes past calls).',
+            icon: Activity,
+            color: 'text-indigo-600 bg-indigo-50 border-indigo-100',
         },
         {
             key: 'monitoringEnabled',
@@ -2229,6 +2270,8 @@ const FeaturesTab = ({ tenant, onUpdate }) => {
                     const isEnabled = features[item.key];
                     const isUpdating = updatingFeature === item.key || updatingFeature === item.limitKey;
                     const limitVal = features[item.limitKey] ?? 10;
+                    const recordingReady = Boolean(features.recordingAllowed && features.recordingEnabled);
+                    const transcriptionBlocked = item.key === 'transcriptionEnabled' && !isEnabled && !recordingReady;
 
                     return (
                         <div
@@ -2243,8 +2286,21 @@ const FeaturesTab = ({ tenant, onUpdate }) => {
                                     <Icon className="h-6 w-6" />
                                 </div>
                                 <div className="text-left flex-1">
-                                    <h4 className="font-extrabold text-gray-900 text-sm tracking-tight">{item.title}</h4>
+                                    <div className="flex items-center gap-2 flex-wrap">
+                                        <h4 className="font-extrabold text-gray-900 text-sm tracking-tight">{item.title}</h4>
+                                        {item.key === 'transcriptionEnabled' && features.transcriptionSyncStatus && features.transcriptionSyncStatus !== 'SYNCED' && (
+                                            <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-amber-100 text-amber-800">
+                                                Sync: {features.transcriptionSyncStatus}
+                                            </span>
+                                        )}
+                                    </div>
                                     <p className="text-xs font-medium text-gray-500 mt-1 leading-relaxed max-w-xl">{item.description}</p>
+                                    {transcriptionBlocked && (
+                                        <p className="text-[11px] font-bold text-amber-700 mt-2 flex items-center gap-1.5">
+                                            <Lock className="w-3.5 h-3.5 shrink-0" />
+                                            Enable Call Recording Permission &amp; Recording first before turning on Call Transcription.
+                                        </p>
+                                    )}
 
                                     {isEnabled && item.limitKey && (
                                         <div className="mt-3 flex items-center gap-2 bg-gray-50 p-2 rounded-lg border border-gray-100 inline-flex">
@@ -2293,9 +2349,10 @@ const FeaturesTab = ({ tenant, onUpdate }) => {
 
                             <div className="flex items-center shrink-0 justify-end">
                                 <button
-                                    onClick={() => !isUpdating && handleToggle(item.key)}
-                                    disabled={isUpdating}
-                                    className={`relative inline-flex h-6 w-11 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 ease-in-out focus:outline-none focus:ring-2 focus:ring-primary-500 focus:ring-offset-2 disabled:opacity-50 ${isEnabled ? 'bg-primary-600' : 'bg-gray-200'
+                                    onClick={() => !isUpdating && !transcriptionBlocked && handleToggle(item.key)}
+                                    disabled={isUpdating || transcriptionBlocked}
+                                    title={transcriptionBlocked ? 'Enable Call Recording first' : ''}
+                                    className={`relative inline-flex h-6 w-11 shrink-0 rounded-full border-2 border-transparent transition-colors duration-200 ease-in-out focus:outline-none focus:ring-2 focus:ring-primary-500 focus:ring-offset-2 disabled:opacity-50 ${transcriptionBlocked ? 'cursor-not-allowed' : 'cursor-pointer'} ${isEnabled ? 'bg-primary-600' : 'bg-gray-200'
                                         }`}
                                 >
                                     <span

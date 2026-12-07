@@ -1,4 +1,4 @@
-import { Injectable, BadRequestException, NotFoundException, ForbiddenException, OnModuleInit } from '@nestjs/common';
+import { Injectable, BadRequestException, NotFoundException, ForbiddenException, OnModuleInit, Optional } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
 import { WalletService } from '../wallet/wallet.service';
 import { TransactionType, TFNStatus } from '@prisma/client';
@@ -10,6 +10,7 @@ import { EntitlementsService } from '../entitlements/entitlements.service';
 import { LookupRedisService } from '../redis/lookup-redis.module';
 import { AdminService } from '../admin/admin.service';
 import { MonitorService } from '../monitor/monitor.service';
+import { TranscriptionClientService } from '../transcription/transcription-client.service';
 import * as crypto from 'crypto';
 
 @Injectable()
@@ -25,6 +26,7 @@ export class TelecomService implements OnModuleInit {
         private lookupRedis: LookupRedisService,
         private adminService: AdminService,
         private monitorService: MonitorService,
+        @Optional() private readonly transcriptionClient?: TranscriptionClientService,
     ) { }
 
     async onModuleInit() {
@@ -142,23 +144,31 @@ export class TelecomService implements OnModuleInit {
 
     async getRecordingStatus(tenantId: string) {
         const feature = await this.prisma.tenantFeature.findUnique({ where: { tenantId } });
-        return { 
+        return {
             enabled: feature?.recordingEnabled ?? false,
-            allowed: feature?.recordingAllowed ?? false
+            allowed: feature?.recordingAllowed ?? false,
+            transcriptionEnabled: feature?.transcriptionEnabled ?? false,
         };
     }
 
     async toggleRecording(tenantId: string, enabled: boolean) {
         let feature = await this.prisma.tenantFeature.findUnique({ where: { tenantId } });
-        
+
         if (enabled && (!feature || !feature.recordingAllowed)) {
             throw new ForbiddenException('Call recording feature is not allowed for your tenant. Please contact support.');
         }
 
+        const cascadeDisableTranscription = !enabled && Boolean(feature?.transcriptionEnabled);
         if (!feature) {
             feature = await this.prisma.tenantFeature.create({ data: { tenantId, recordingEnabled: enabled } });
         } else {
-            feature = await this.prisma.tenantFeature.update({ where: { tenantId }, data: { recordingEnabled: enabled } });
+            feature = await this.prisma.tenantFeature.update({
+                where: { tenantId },
+                data: {
+                    recordingEnabled: enabled,
+                    ...(cascadeDisableTranscription ? { transcriptionEnabled: false } : {}),
+                },
+            });
         }
 
         await this.prisma.extension.updateMany({
@@ -166,16 +176,42 @@ export class TelecomService implements OnModuleInit {
             data: { recordingEnabled: enabled }
         });
 
-        if (enabled) {
-            const tenant = await this.prisma.tenant.findUnique({ where: { id: tenantId } });
-            if (tenant?.customerCode) {
-                await this.recordingStorageService.ensureRecordingsDirectory(tenant.customerCode);
+        const tenant = await this.prisma.tenant.findUnique({ where: { id: tenantId } });
+        if (enabled && tenant?.customerCode) {
+            await this.recordingStorageService.ensureRecordingsDirectory(tenant.customerCode);
+        }
+
+        if (cascadeDisableTranscription && this.transcriptionClient && tenant?.customerCode) {
+            try {
+                await this.transcriptionClient.syncTenantFeature(tenantId, tenant.customerCode, {
+                    transcriptionEnabled: false,
+                    tenantName: tenant.name,
+                });
+            } catch {
+                // Non-blocking: local cascade already succeeded
             }
         }
 
         await this.freeswitchSync.syncAllDialplans(tenantId);
 
         return { success: true, enabled };
+    }
+
+    async getCallTranscription(tenantId: string, callUuid: string) {
+        const tenant = await this.prisma.tenant.findUnique({ where: { id: tenantId } });
+        if (!tenant?.customerCode || !this.transcriptionClient) {
+            return { found: false, transcript: null };
+        }
+        const record = await this.transcriptionClient.getCallTranscription(tenant.customerCode, callUuid);
+        return record ? { found: true, ...record } : { found: false, transcript: null };
+    }
+
+    async getCallTranscriptionStatusesBatch(tenantId: string, callIds: string[]) {
+        const tenant = await this.prisma.tenant.findUnique({ where: { id: tenantId } });
+        if (!tenant?.customerCode || !this.transcriptionClient) {
+            return { statuses: {} };
+        }
+        return { statuses: await this.transcriptionClient.getCallTranscriptionStatusesBatch(tenant.customerCode, callIds) };
     }
 
 

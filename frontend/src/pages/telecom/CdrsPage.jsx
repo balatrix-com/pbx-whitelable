@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useCallback, useRef } from 'react';
-import { Download, Search, Filter, DollarSign, PhoneOff, ArrowDownRight, ArrowUpRight, History, Calendar, Play, Pause, Loader2, Users, Wallet, Info, Volume2, VolumeX, MoreVertical } from 'lucide-react';
+import { Download, Search, Filter, DollarSign, PhoneOff, ArrowDownRight, ArrowUpRight, History, Calendar, Play, Pause, Loader2, Users, Wallet, Info, Volume2, VolumeX, MoreVertical, FileText, X } from 'lucide-react';
 import { format, subDays, startOfDay, endOfDay, startOfMonth } from 'date-fns';
 import { telecomService } from '../../services/telecom.service';
 import api from '../../services/api';
@@ -307,6 +307,8 @@ const CdrsPage = () => {
     // Super Admin Customer Filter
     const [tenantList, setTenantList] = useState([]);
     const [selectedCustomer, setSelectedCustomer] = useState('ALL');
+    const transcriptionEnabled = Boolean(user?.tenant?.tenantFeatures?.transcriptionEnabled);
+    const [transcriptModal, setTranscriptModal] = useState({ open: false, loading: false, callUuid: null, data: null, error: null });
 
     const { data: wallet } = useWalletQuery();
     const { data: subscription } = useSubscriptionQuery();
@@ -319,6 +321,22 @@ const CdrsPage = () => {
                 .catch(err => console.error('Failed to fetch tenants for CDR filter:', err));
         }
     }, [isSuperAdmin]);
+
+    const handleOpenTranscript = async (callUuid) => {
+        setTranscriptModal({ open: true, loading: true, callUuid, data: null, error: null });
+        try {
+            const res = await telecomService.getCallTranscription(callUuid);
+            setTranscriptModal({ open: true, loading: false, callUuid, data: res, error: null });
+        } catch (err) {
+            setTranscriptModal({
+                open: true,
+                loading: false,
+                callUuid,
+                data: null,
+                error: err?.response?.data?.message || 'Transcript unavailable',
+            });
+        }
+    };
 
     const fetchCDRs = useCallback(async (page = 1) => {
         setLoading(true);
@@ -625,6 +643,9 @@ const CdrsPage = () => {
                                         {!isSuperAdmin && (
                                             <th scope="col" className="px-3 py-4 text-left text-[10px] font-extrabold uppercase tracking-widest text-gray-400">Recording</th>
                                         )}
+                                        {!isSuperAdmin && transcriptionEnabled && (
+                                            <th scope="col" className="px-3 py-4 text-left text-[10px] font-extrabold uppercase tracking-widest text-gray-400">Transcript</th>
+                                        )}
                                     </tr>
                                 </thead>
                                 <tbody className="divide-y divide-gray-100">
@@ -678,6 +699,22 @@ const CdrsPage = () => {
                                                     <PlaybackButton uuid={cdr.uuid} cdr={cdr} />
                                                 </td>
                                             )}
+                                            {!isSuperAdmin && transcriptionEnabled && (
+                                                <td className="px-3 py-4 whitespace-nowrap">
+                                                    {cdr.hasRecording || cdr.has_recording ? (
+                                                        <button
+                                                            type="button"
+                                                            onClick={() => handleOpenTranscript(cdr.uuid)}
+                                                            className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-bold bg-indigo-50 text-indigo-700 hover:bg-indigo-100 border border-indigo-200 transition-all"
+                                                        >
+                                                            <FileText className="w-3.5 h-3.5" />
+                                                            View
+                                                        </button>
+                                                    ) : (
+                                                        <span className="text-gray-300 font-medium text-xs">—</span>
+                                                    )}
+                                                </td>
+                                            )}
                                         </tr>
                                     ))}
                                 </tbody>
@@ -709,6 +746,58 @@ const CdrsPage = () => {
                     </>
                 )}
             </div>
+
+            {transcriptModal.open && (
+                <div className="fixed inset-0 z-50 bg-black/50 backdrop-blur-sm flex items-center justify-center p-4">
+                    <div className="bg-white rounded-2xl shadow-2xl border border-gray-200 max-w-2xl w-full max-h-[80vh] flex flex-col overflow-hidden">
+                        <div className="px-6 py-4 border-b border-gray-100 flex items-center justify-between bg-gray-50/70">
+                            <div>
+                                <h3 className="text-base font-extrabold text-gray-900">Call Transcript</h3>
+                                <p className="text-xs text-gray-500 font-mono">{transcriptModal.callUuid}</p>
+                            </div>
+                            <button
+                                type="button"
+                                onClick={() => setTranscriptModal({ open: false, loading: false, callUuid: null, data: null, error: null })}
+                                className="p-1.5 rounded-lg text-gray-400 hover:text-gray-700 hover:bg-gray-100"
+                            >
+                                <X className="w-5 h-5" />
+                            </button>
+                        </div>
+                        <div className="p-6 overflow-y-auto space-y-3 flex-1">
+                            {transcriptModal.loading ? (
+                                <div className="flex items-center justify-center py-12 text-gray-500 gap-2 text-sm font-semibold">
+                                    <Loader2 className="w-4 h-4 animate-spin text-indigo-600" />
+                                    Loading transcript...
+                                </div>
+                            ) : transcriptModal.error ? (
+                                <p className="text-sm font-semibold text-rose-600">{transcriptModal.error}</p>
+                            ) : !transcriptModal.data?.found ? (
+                                <p className="text-sm text-gray-500 font-medium">No transcript available yet for this call.</p>
+                            ) : transcriptModal.data.processing_status !== 'COMPLETED' ? (
+                                <p className="text-sm text-amber-700 font-semibold">
+                                    Status: {transcriptModal.data.processing_status}
+                                </p>
+                            ) : (
+                                (transcriptModal.data.transcript_json?.segments || []).length > 0 ? (
+                                    transcriptModal.data.transcript_json.segments.map((seg, i) => (
+                                        <div key={i} className="p-3 rounded-xl bg-gray-50 border border-gray-100">
+                                            <div className="flex items-center justify-between text-[11px] font-bold text-gray-500 mb-1">
+                                                <span className="text-indigo-700">{seg.speaker || 'SPEAKER'}</span>
+                                                <span>{Math.floor((seg.start || 0) / 60)}:{String(Math.floor((seg.start || 0) % 60)).padStart(2, '0')}</span>
+                                            </div>
+                                            <p className="text-sm text-gray-800 leading-relaxed">{seg.text}</p>
+                                        </div>
+                                    ))
+                                ) : (
+                                    <p className="text-sm text-gray-700 whitespace-pre-wrap">
+                                        {transcriptModal.data.transcript_json?.transcript || 'Empty transcript.'}
+                                    </p>
+                                )
+                            )}
+                        </div>
+                    </div>
+                </div>
+            )}
         </div>
     );
 };

@@ -1,4 +1,4 @@
-import { Injectable, NotFoundException, BadRequestException, Logger } from '@nestjs/common';
+import { Injectable, NotFoundException, BadRequestException, Logger, Optional } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
 import { Prisma } from '@prisma/client';
 import { FreeSwitchSyncService } from '../freeswitch/freeswitch-sync.service';
@@ -8,6 +8,7 @@ import { WalletService } from '../wallet/wallet.service';
 import { ExtensionsService } from '../telecom/extensions/extensions.service';
 import { MailService } from '../mail/mail.service';
 import { VoicemailService } from '../voicemail/voicemail.service';
+import { TranscriptionClientService } from '../transcription/transcription-client.service';
 import * as bcrypt from 'bcrypt';
 
 @Injectable()
@@ -23,6 +24,7 @@ export class TenantsService {
         private extensionsService: ExtensionsService,
         private mailService: MailService,
         private voicemail: VoicemailService,
+        @Optional() private readonly transcriptionClient?: TranscriptionClientService,
     ) { }
 
     async listTenants(query: {
@@ -424,14 +426,18 @@ export class TenantsService {
         /** Required when enabling recordingAllowed (turning it from false → true).
          *  Must match a valid rec_rate_card.id. */
         recRateCardId?: number;
+        transcriptionEnabled?: boolean;
+        transcriptionLanguage?: string;
         voicemailEnabled?: boolean;
         voicemailBoxLimit?: number;
         voicemailStorageLimitMb?: number;
     }) {
         const tenant = await this.prisma.tenant.findUnique({
-            where: { id }
+            where: { id },
+            include: { tenantFeatures: true },
         });
         if (!tenant) throw new NotFoundException('Tenant not found');
+        const existingFeatures = tenant.tenantFeatures;
 
         // ── Recording guard: rate card is mandatory before enabling recording ──
         if (dto.recordingAllowed === true) {
@@ -474,6 +480,33 @@ export class TenantsService {
         }
 
         const isDisablingRecording = dto.recordingAllowed === false;
+        if (dto.transcriptionEnabled !== undefined && typeof dto.transcriptionEnabled !== 'boolean') {
+            throw new BadRequestException('Invalid transcription switch');
+        }
+        const effectiveRecAllowed = dto.recordingAllowed !== undefined
+            ? dto.recordingAllowed
+            : Boolean(existingFeatures?.recordingAllowed);
+        const effectiveRecEnabled = isDisablingRecording
+            ? false
+            : Boolean(existingFeatures?.recordingEnabled);
+
+        if (dto.transcriptionEnabled === true && (!effectiveRecAllowed || !effectiveRecEnabled)) {
+            throw new BadRequestException(
+                'Call Recording must be enabled for this tenant before enabling Call Transcription.',
+            );
+        }
+
+        const prevTranscriptionEnabled = Boolean(existingFeatures?.transcriptionEnabled);
+        const nextTranscriptionEnabled = isDisablingRecording
+            ? false
+            : (dto.transcriptionEnabled !== undefined ? dto.transcriptionEnabled : prevTranscriptionEnabled);
+        const transcriptionEnabledAt = (!prevTranscriptionEnabled && nextTranscriptionEnabled)
+            ? new Date()
+            : existingFeatures?.transcriptionEnabledAt ?? null;
+        const cleanLang = dto.transcriptionLanguage !== undefined
+            ? (dto.transcriptionLanguage ? String(dto.transcriptionLanguage).trim().slice(0, 16) : null)
+            : undefined;
+
         if (dto.voicemailEnabled !== undefined && typeof dto.voicemailEnabled !== 'boolean') throw new BadRequestException('Invalid voicemail switch');
         if (dto.voicemailBoxLimit !== undefined && (!Number.isInteger(dto.voicemailBoxLimit) || dto.voicemailBoxLimit < 0 || dto.voicemailBoxLimit > 10000)) throw new BadRequestException('Invalid mailbox limit');
         if (dto.voicemailStorageLimitMb !== undefined && (!Number.isSafeInteger(dto.voicemailStorageLimitMb) || dto.voicemailStorageLimitMb < 0)) throw new BadRequestException('Invalid voicemail storage limit');
@@ -493,6 +526,9 @@ export class TenantsService {
                 monitorEnabled: dto.monitorEnabled ?? true,
                 monitorLimit: dto.monitorLimit ?? 10,
                 recordingAllowed: dto.recordingAllowed ?? false,
+                transcriptionEnabled: nextTranscriptionEnabled,
+                transcriptionEnabledAt: nextTranscriptionEnabled ? (transcriptionEnabledAt ?? new Date()) : null,
+                transcriptionLanguage: cleanLang ?? null,
                 voicemailEnabled: dto.voicemailEnabled ?? true,
                 voicemailBoxLimit: dto.voicemailBoxLimit ?? 0,
                 voicemailStorageLimitMb: dto.voicemailStorageLimitMb ?? 0,
@@ -510,6 +546,13 @@ export class TenantsService {
                 monitorEnabled: dto.monitorEnabled,
                 monitorLimit: dto.monitorLimit,
                 recordingAllowed: dto.recordingAllowed,
+                ...(dto.transcriptionEnabled !== undefined || isDisablingRecording
+                    ? {
+                        transcriptionEnabled: nextTranscriptionEnabled,
+                        ...(nextTranscriptionEnabled && !prevTranscriptionEnabled ? { transcriptionEnabledAt } : {}),
+                    }
+                    : {}),
+                ...(cleanLang !== undefined ? { transcriptionLanguage: cleanLang } : {}),
                 voicemailEnabled: dto.voicemailEnabled,
                 voicemailBoxLimit: dto.voicemailBoxLimit,
                 voicemailStorageLimitMb: dto.voicemailStorageLimitMb,
@@ -527,6 +570,24 @@ export class TenantsService {
 
         if (dto.voicemailEnabled === true) await this.voicemail.ensureDefaultBoxes(id);
         if (dto.voicemailEnabled !== undefined) await this.freeSwitchSync.syncAllDialplans(id);
+
+        if (
+            this.transcriptionClient &&
+            (dto.transcriptionEnabled !== undefined ||
+                cleanLang !== undefined ||
+                (isDisablingRecording && prevTranscriptionEnabled))
+        ) {
+            try {
+                await this.transcriptionClient.syncTenantFeature(id, tenant.customerCode, {
+                    transcriptionEnabled: Boolean(updatedFeatures.transcriptionEnabled),
+                    enabledSince: updatedFeatures.transcriptionEnabledAt,
+                    tenantName: tenant.name,
+                    languageHint: updatedFeatures.transcriptionLanguage,
+                });
+            } catch (syncErr: any) {
+                this.logger.warn(`Non-blocking transcription sync failure for tenant ${id}: ${syncErr?.message}`);
+            }
+        }
 
         return updatedFeatures;
     }

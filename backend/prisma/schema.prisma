@@ -594,6 +594,12 @@ model TenantFeature {
   monitorLimit      Int      @default(10)
   recordingEnabled  Boolean  @default(false)
   recordingAllowed  Boolean  @default(false)
+  transcriptionEnabled    Boolean   @default(false)
+  transcriptionEnabledAt  DateTime?
+  transcriptionLanguage   String?
+  transcriptionSyncStatus String    @default("SYNCED")
+  transcriptionSyncedAt   DateTime?
+  transcriptionSyncError  String?
   voicemailEnabled  Boolean  @default(true)
   voicemailBoxLimit Int      @default(0)
   voicemailStorageLimitMb Int @default(0)

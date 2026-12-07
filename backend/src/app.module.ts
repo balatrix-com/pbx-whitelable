@@ -37,6 +37,7 @@ import { InboundWhitelistModule } from './inbound-whitelist/inbound-whitelist.mo
 import { AddonsModule } from './addons/addons.module';
 import { SipTraceModule } from './sip-trace/sip-trace.module';
 import { VoicemailModule } from './voicemail/voicemail.module';
+import { TranscriptionModule } from './transcription/transcription.module';
 
 @Module({
   imports: [
@@ -77,6 +78,7 @@ import { VoicemailModule } from './voicemail/voicemail.module';
     AddonsModule,
     SipTraceModule,
     VoicemailModule,
+    TranscriptionModule,
   ],
   controllers: [AppController],
   providers: [

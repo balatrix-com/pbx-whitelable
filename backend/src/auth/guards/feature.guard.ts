@@ -50,7 +50,15 @@ export class FeatureGuard implements CanActivate {
             where: { tenantId },
         });
 
-        // Default to true for all features if not set in the database
+        // Transcription is opt-in only and defaults to false when unconfigured
+        if (requiredFeature === 'transcription') {
+            if (!tenantFeatures?.transcriptionEnabled) {
+                throw new ForbiddenException(`The feature 'transcription' is disabled for your tenant. Please contact your administrator to enable it.`);
+            }
+            return true;
+        }
+
+        // Default to true for all legacy features if not set in the database
         if (!tenantFeatures) {
             return true;
         }

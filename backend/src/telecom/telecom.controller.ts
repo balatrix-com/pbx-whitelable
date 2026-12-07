@@ -87,6 +87,31 @@ export class TelecomController {
         await this.telecomService.streamRecording(user.tenantId!, callUuid, res);
     }
 
+    @Get('cdrs/:callUuid/transcription')
+    @UseGuards(RolesGuard, FeatureGuard)
+    @Roles(Role.SUPER_ADMIN, Role.ADMIN, Role.SUPPORT)
+    @RequireFeature('transcription')
+    getCallTranscription(
+        @GetUser() user: User,
+        @Param('callUuid') callUuid: string,
+        @Query('tenantId') queryTenantId?: string,
+    ) {
+        const targetTenantId = user.role === Role.SUPER_ADMIN && queryTenantId ? queryTenantId : user.tenantId!;
+        return this.telecomService.getCallTranscription(targetTenantId, callUuid);
+    }
+
+    @Post('cdrs/transcriptions/batch')
+    @UseGuards(RolesGuard, FeatureGuard)
+    @Roles(Role.SUPER_ADMIN, Role.ADMIN, Role.SUPPORT)
+    @RequireFeature('transcription')
+    getCallTranscriptionStatusesBatch(
+        @GetUser() user: User,
+        @Body() body: { callIds?: string[]; tenantId?: string },
+    ) {
+        const targetTenantId = user.role === Role.SUPER_ADMIN && body?.tenantId ? body.tenantId : user.tenantId!;
+        return this.telecomService.getCallTranscriptionStatusesBatch(targetTenantId, body?.callIds || []);
+    }
+
     // --- Interconnection Endpoints ---
 
     @Get('routing-options')

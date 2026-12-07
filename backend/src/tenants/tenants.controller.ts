@@ -102,6 +102,8 @@ export class TenantsController {
             monitorEnabled?: boolean;
             monitorLimit?: number;
             recordingAllowed?: boolean;
+            transcriptionEnabled?: boolean;
+            transcriptionLanguage?: string;
             voicemailEnabled?: boolean;
             voicemailBoxLimit?: number;
             voicemailStorageLimitMb?: number;

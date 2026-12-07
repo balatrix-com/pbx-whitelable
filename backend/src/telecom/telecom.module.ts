@@ -23,6 +23,7 @@ import { AdminModule } from '../admin/admin.module';
 import { SubscriptionTelecomController } from './subscription-telecom.controller';
 
 import { TeardownEnforcerService } from './teardown-enforcer.service';
+import { TranscriptionModule } from '../transcription/transcription.module';
 
 @Module({
   imports: [
@@ -44,6 +45,7 @@ import { TeardownEnforcerService } from './teardown-enforcer.service';
     EntitlementsModule,
     LookupRedisModule,
     MonitorModule,
+    TranscriptionModule,
   ],
   controllers: [TelecomController, SubscriptionTelecomController],
   providers: [TelecomService, TeardownEnforcerService],
