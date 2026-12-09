@@ -56,7 +56,7 @@ export class DialplanGeneratorService {
   private getRecordingVariablesBlock(): string {
     return `
           <action application="export" data="billing_recording_requested=true"/>
-          <action application="set" data="RECORD_STEREO=true"/>
+          <action application="export" data="RECORD_STEREO=true"/>
           <action application="set" data="media_bug_answer_req=true"/>
           <action application="set" data="recording_follow_transfer=true"/>`;
   }
@@ -79,7 +79,7 @@ export class DialplanGeneratorService {
     const server = bridgeOperand(sipServer || this.sipServer);
     const recordingVariables = enableRecording && customerCode ? this.getRecordingVariablesBlock() : '';
     const executeOnAnswer = enableRecording && customerCode
-      ? `,execute_on_answer='record_session ${this.fsRecordingPath}/${customerCode}/\${uuid}.mp3'`
+      ? `,RECORD_STEREO=true,execute_on_answer='record_session ${this.fsRecordingPath}/${customerCode}/\${uuid}.mp3'`
       : '';
 
     return `<?xml version="1.0" encoding="UTF-8"?>
@@ -129,7 +129,7 @@ export class DialplanGeneratorService {
     const server = bridgeOperand(sipServer || this.sipServer);
     const recordingVariables = enableRecording && customerCode ? this.getRecordingVariablesBlock() : '';
     const executeOnAnswerString = enableRecording && customerCode
-      ? `,execute_on_answer='record_session ${this.fsRecordingPath}/${customerCode}/\${uuid}.mp3'`
+      ? `,RECORD_STEREO=true,execute_on_answer='record_session ${this.fsRecordingPath}/${customerCode}/\${uuid}.mp3'`
       : '';
 
     // When gateway is provided, forward to external number via outbound gateway
@@ -215,7 +215,7 @@ export class DialplanGeneratorService {
     gateway = gateway ? bridgeOperand(gateway) : undefined;
     const recordingVariables = enableRecording && customerCode ? this.getRecordingVariablesBlock() : '';
     const executeOnAnswer = enableRecording && customerCode
-      ? `,execute_on_answer='record_session ${this.fsRecordingPath}/${customerCode}/\${uuid}.mp3'`
+      ? `,RECORD_STEREO=true,execute_on_answer='record_session ${this.fsRecordingPath}/${customerCode}/\${uuid}.mp3'`
       : '';
 
     // When gateway is provided, forward to external number via outbound gateway
@@ -268,7 +268,7 @@ export class DialplanGeneratorService {
     const server = bridgeOperand(sipServer || this.sipServer);
     const recordingVariables = enableRecording && customerCode ? this.getRecordingVariablesBlock() : '';
     const executeOnAnswerString = enableRecording && customerCode
-      ? `,execute_on_answer='record_session ${this.fsRecordingPath}/${customerCode}/\${uuid}.mp3'`
+      ? `,RECORD_STEREO=true,execute_on_answer='record_session ${this.fsRecordingPath}/${customerCode}/\${uuid}.mp3'`
       : '';
 
     let typeSuffix = '';
