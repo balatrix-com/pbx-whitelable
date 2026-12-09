@@ -125,10 +125,17 @@ export class TranscriptionClientService {
         }
     }
 
-    async submitCallJob(input: SubmitTranscriptionJobInput): Promise<{ queued: boolean; duplicate?: boolean; status?: string }> {
+    async submitCallJob(input: SubmitTranscriptionJobInput): Promise<{
+        queued: boolean;
+        duplicate?: boolean;
+        retryable?: boolean;
+        status?: string;
+        reason?: string;
+        detail?: string;
+    }> {
         if (!this.isConfigured()) {
             this.logger.warn(`Skipping transcription job submit for ${input.tenantCode}/${input.callUuid}: integration unconfigured`);
-            return { queued: false, status: 'UNCONFIGURED' };
+            return { queued: false, retryable: false, status: 'UNCONFIGURED', reason: 'UNCONFIGURED' };
         }
 
         const path = '/api/v1/transcriptions/jobs';
@@ -168,8 +175,19 @@ export class TranscriptionClientService {
         } catch (err: any) {
             const code = err?.response?.status;
             const detail = err?.response?.data?.detail || err?.message;
-            this.logger.warn(`Transcription submit failed for ${input.tenantCode}/${input.callUuid} (HTTP ${code || 'NET'}): ${detail}`);
-            return { queued: false, status: code === 403 ? 'REJECTED' : 'ERROR' };
+            const retryable = !code || code >= 500 || code === 429 || code === 408;
+            this.logger.warn(
+                `Transcription submit failed for ${input.tenantCode}/${input.callUuid} (HTTP ${code || 'NET'}, retryable=${retryable}): ${detail}`,
+            );
+            return {
+                queued: false,
+                retryable,
+                status: code === 403 ? 'REJECTED' : 'ERROR',
+                reason: retryable
+                    ? 'TRANSCRIPTION_SERVICE_UNAVAILABLE'
+                    : (code === 403 ? 'TRANSCRIPTION_DISABLED' : 'SUBMIT_REJECTED'),
+                detail: String(detail || 'Submit error').slice(0, 200),
+            };
         }
     }
 

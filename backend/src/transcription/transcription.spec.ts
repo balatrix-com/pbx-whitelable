@@ -1,5 +1,6 @@
 import { BadRequestException, UnauthorizedException } from '@nestjs/common';
 import { createHash, createHmac, randomUUID } from 'crypto';
+import { of, throwError } from 'rxjs';
 import { TenantsService } from '../tenants/tenants.service';
 import { TelecomService } from '../telecom/telecom.service';
 import { TranscriptionInternalGuard } from './transcription-internal.guard';
@@ -224,5 +225,55 @@ describe('Call Transcription Integration (PBX White-Label)', () => {
         expect(hdrs['X-Server-Id']).toBe('PBX-124');
         expect(hdrs['X-Server-Key-Id']).toBe('srv_pbx-124_key');
         expect(hdrs['X-Signature']).toMatch(/^[0-9a-f]{64}$/);
+    });
+
+    it('marks network errors and 503 outages as retryable so sub-billing queues RETRY cleanly', async () => {
+        const httpNetErr: any = {
+            post: jest.fn(() => throwError(() => Object.assign(new Error('connect ECONNREFUSED 127.0.0.1:8100'), { code: 'ECONNREFUSED' }))),
+        };
+        const netClient = new TranscriptionClientService(httpNetErr, {} as any);
+        const netRes = await netClient.submitCallJob({
+            tenantCode: 'U1009',
+            callUuid: '33333333-3333-4333-8333-333333333333',
+            relativePath: 'U1009/33333333-3333-4333-8333-333333333333.mp3',
+            callMetadata: {},
+        });
+        expect(netRes).toEqual(
+            expect.objectContaining({
+                queued: false,
+                retryable: true,
+                status: 'ERROR',
+                reason: 'TRANSCRIPTION_SERVICE_UNAVAILABLE',
+            }),
+        );
+
+        const http403: any = {
+            post: jest.fn(() => throwError(() => ({ response: { status: 403, data: { detail: 'Tenant disabled' } } }))),
+        };
+        const rejClient = new TranscriptionClientService(http403, {} as any);
+        const rejRes = await rejClient.submitCallJob({
+            tenantCode: 'U1009',
+            callUuid: '44444444-4444-4444-8444-444444444444',
+            relativePath: 'U1009/44444444-4444-4444-8444-444444444444.mp3',
+            callMetadata: {},
+        });
+        expect(rejRes).toEqual(
+            expect.objectContaining({
+                queued: false,
+                retryable: false,
+                status: 'REJECTED',
+                reason: 'TRANSCRIPTION_DISABLED',
+            }),
+        );
+
+        const httpOk: any = { post: jest.fn(() => of({ data: { queued: true, duplicate: false, status: 'QUEUED' } })) };
+        const okClient = new TranscriptionClientService(httpOk, {} as any);
+        const okRes = await okClient.submitCallJob({
+            tenantCode: 'U1009',
+            callUuid: '55555555-5555-4555-8555-555555555555',
+            relativePath: 'U1009/55555555-5555-4555-8555-555555555555.mp3',
+            callMetadata: {},
+        });
+        expect(okRes).toEqual({ queued: true, duplicate: false, status: 'QUEUED' });
     });
 });
