@@ -10,6 +10,16 @@ describe('Voicemail dialplan', () => {
     expect(xml).toContain('transfer" data="vm2_U1005 XML public');
   });
 
+  it('exports stereo recording and sets it on the recorded bridge only', () => {
+    const recorded = generator.generateSimpleExtensionXML('ext1_U1009', 'U100901', '10.10.0.124:5070', true, 'U1009');
+    const plain = generator.generateSimpleExtensionXML('ext1_U1009', 'U100901', '10.10.0.124:5070', false, 'U1009');
+    expect(recorded).toContain('<action application="export" data="RECORD_STEREO=true"/>');
+    expect(recorded).toContain("{ignore_early_media=true,RECORD_STEREO=true,execute_on_answer='record_session ");
+    expect(recorded).toContain('/U1009/${uuid}.mp3');
+    expect(plain).not.toContain('RECORD_STEREO=true');
+    expect(plain).not.toContain('record_session');
+  });
+
   it('records a mailbox deposit under its tenant and box', () => {
     const tenant = '6cdd6539-c702-402a-9083-e97c42496b6e';
     const box = '7b8ec897-b997-4c2a-9736-a4e831a20c11';
