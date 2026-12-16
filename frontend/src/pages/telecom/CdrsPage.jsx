@@ -10,6 +10,47 @@ import { useAuth } from '../../context/AuthContext';
 
 const PLAYBACK_SPEEDS = [0.75, 1, 1.25, 1.5, 2];
 
+const getSpeakerPresentation = (segment) => {
+    const raw = String(segment?.speaker || '').trim();
+    const roleHint = String(segment?.speaker_role || '').trim().toLowerCase();
+    const upper = raw.toUpperCase();
+
+    if (roleHint === 'caller' || upper === 'CALLER') {
+        return {
+            role: 'caller',
+            label: 'Caller',
+            cardClass: 'transcript-card-caller bg-primary-50 border border-primary-200 border-l-4 border-l-primary-600',
+            badgeClass: 'bg-primary-100 text-primary-700 border border-primary-200 dark:bg-indigo-950/70 dark:text-indigo-300 dark:border-indigo-700/50',
+            timeClass: 'text-primary-600 dark:text-indigo-300',
+        };
+    }
+    if (roleHint === 'callee' || upper === 'CALLEE') {
+        return {
+            role: 'callee',
+            label: 'Callee',
+            cardClass: 'transcript-card-callee bg-emerald-50 border border-emerald-200 border-l-4 border-l-emerald-600',
+            badgeClass: 'bg-emerald-100 text-emerald-700 border border-emerald-200 dark:bg-emerald-950/70 dark:text-emerald-300 dark:border-emerald-700/50',
+            timeClass: 'text-emerald-700 dark:text-emerald-300',
+        };
+    }
+    if (upper === 'SPEAKER_2') {
+        return {
+            role: 'speaker_2',
+            label: 'Speaker 2',
+            cardClass: 'transcript-card-fallback-2 bg-amber-50 border border-amber-200 border-l-4 border-l-amber-500',
+            badgeClass: 'bg-amber-100 text-amber-800 border border-amber-200 dark:bg-amber-950/60 dark:text-amber-300 dark:border-amber-700/50',
+            timeClass: 'text-amber-700 dark:text-amber-300',
+        };
+    }
+    return {
+        role: 'speaker_1',
+        label: raw && upper !== 'SPEAKER_1' ? raw : 'Speaker 1',
+        cardClass: 'bg-slate-50 border border-slate-200 border-l-4 border-l-slate-400',
+        badgeClass: 'bg-slate-100 text-slate-700 border border-slate-200 dark:bg-slate-800 dark:text-slate-200 dark:border-slate-700',
+        timeClass: 'text-slate-500 dark:text-slate-400',
+    };
+};
+
 const PlaybackButton = ({ uuid, cdr }) => {
     const [status, setStatus] = useState('idle'); // 'idle' | 'loading' | 'playing' | 'none'
     const [audioUrl, setAudioUrl] = useState(null);
@@ -160,7 +201,7 @@ const PlaybackButton = ({ uuid, cdr }) => {
     return (
         <div className="flex items-center gap-2">
             {/* Player bar */}
-            <div className="flex items-center gap-2 bg-gray-50 border border-gray-200 rounded-xl px-2.5 py-1.5 shadow-sm min-w-[200px]">
+            <div className="flex items-center gap-1.5 bg-gray-50 border border-gray-200 rounded-xl px-2 py-1 shadow-sm min-w-[155px] xl:min-w-[172px]">
                 {/* Play / Pause */}
                 <button
                     onClick={handlePlay}
@@ -308,7 +349,14 @@ const CdrsPage = () => {
     const [tenantList, setTenantList] = useState([]);
     const [selectedCustomer, setSelectedCustomer] = useState('ALL');
     const transcriptionEnabled = Boolean(user?.tenant?.tenantFeatures?.transcriptionEnabled);
-    const [transcriptModal, setTranscriptModal] = useState({ open: false, loading: false, callUuid: null, data: null, error: null });
+    const [transcriptModal, setTranscriptModal] = useState({
+        open: false,
+        loading: false,
+        callUuid: null,
+        callMeta: null,
+        data: null,
+        error: null,
+    });
 
     const { data: wallet } = useWalletQuery();
     const { data: subscription } = useSubscriptionQuery();
@@ -322,16 +370,27 @@ const CdrsPage = () => {
         }
     }, [isSuperAdmin]);
 
-    const handleOpenTranscript = async (callUuid) => {
-        setTranscriptModal({ open: true, loading: true, callUuid, data: null, error: null });
+    const handleOpenTranscript = async (cdrOrUuid) => {
+        const cdr = typeof cdrOrUuid === 'object' && cdrOrUuid !== null ? cdrOrUuid : null;
+        const callUuid = cdr ? cdr.uuid : cdrOrUuid;
+        const callMeta = cdr ? {
+            from: cdr.from,
+            to: cdr.to,
+            direction: cdr.direction,
+            duration: cdr.duration,
+            timestamp: cdr.timestamp,
+        } : null;
+
+        setTranscriptModal({ open: true, loading: true, callUuid, callMeta, data: null, error: null });
         try {
             const res = await telecomService.getCallTranscription(callUuid);
-            setTranscriptModal({ open: true, loading: false, callUuid, data: res, error: null });
+            setTranscriptModal({ open: true, loading: false, callUuid, callMeta, data: res, error: null });
         } catch (err) {
             setTranscriptModal({
                 open: true,
                 loading: false,
                 callUuid,
+                callMeta,
                 data: null,
                 error: err?.response?.data?.message || 'Transcript unavailable',
             });
@@ -473,7 +532,7 @@ const CdrsPage = () => {
     const totalPages = Math.ceil(totalRecords / pageSize);
 
     return (
-        <div className="space-y-6 max-w-7xl mx-auto pb-12">
+        <div className="space-y-6 w-full max-w-[1680px] mx-auto pb-12">
             <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4">
                 <div>
                     <h1 className="text-3xl font-extrabold tracking-tight text-gray-900">Call Records (CDRs)</h1>
@@ -629,39 +688,39 @@ const CdrsPage = () => {
                             <table className="min-w-full divide-y divide-gray-200">
                                 <thead className="bg-gray-50/50">
                                     <tr>
-                                        <th scope="col" className="py-4 pl-4 md:pl-6 pr-3 text-left text-[10px] font-extrabold uppercase tracking-widest text-gray-400">Time</th>
-                                        <th scope="col" className="px-3 py-4 text-left text-[10px] font-extrabold uppercase tracking-widest text-gray-400">Caller</th>
-                                        <th scope="col" className="px-3 py-4 text-left text-[10px] font-extrabold uppercase tracking-widest text-gray-400">Recipient</th>
-                                        <th scope="col" className="hidden lg:table-cell px-3 py-4 text-left text-[10px] font-extrabold uppercase tracking-widest text-gray-400">Dest</th>
-                                        <th scope="col" className="hidden sm:table-cell px-3 py-4 text-left text-[10px] font-extrabold uppercase tracking-widest text-gray-400">Type</th>
-                                        <th scope="col" className="px-3 py-4 text-left text-[10px] font-extrabold uppercase tracking-widest text-gray-400">Dur</th>
-                                        <th scope="col" className="px-3 py-4 text-left text-[10px] font-extrabold uppercase tracking-widest text-gray-400">Billsec</th>
-                                        <th scope="col" className="px-3 py-4 text-left text-[10px] font-extrabold uppercase tracking-widest text-gray-400">Call Charge</th>
-                                        <th scope="col" className="px-3 py-4 text-left text-[10px] font-extrabold uppercase tracking-widest text-gray-400">Recording Charge</th>
-                                        <th scope="col" className="hidden md:table-cell px-3 py-4 text-left text-[10px] font-extrabold uppercase tracking-widest text-gray-400">Total Amount</th>
-                                        <th scope="col" className="px-3 py-4 text-left text-[10px] font-extrabold uppercase tracking-widest text-gray-400">Status</th>
+                                        <th scope="col" className="py-3.5 pl-4 md:pl-5 pr-2.5 text-left text-[10px] font-extrabold uppercase tracking-widest text-gray-400">Time</th>
+                                        <th scope="col" className="px-2.5 py-3.5 text-left text-[10px] font-extrabold uppercase tracking-widest text-gray-400">Caller</th>
+                                        <th scope="col" className="px-2.5 py-3.5 text-left text-[10px] font-extrabold uppercase tracking-widest text-gray-400">Recipient</th>
+                                        <th scope="col" className="hidden lg:table-cell px-2.5 py-3.5 text-left text-[10px] font-extrabold uppercase tracking-widest text-gray-400">Dest</th>
+                                        <th scope="col" className="hidden sm:table-cell px-2.5 py-3.5 text-left text-[10px] font-extrabold uppercase tracking-widest text-gray-400">Type</th>
+                                        <th scope="col" className="px-2.5 py-3.5 text-left text-[10px] font-extrabold uppercase tracking-widest text-gray-400">Dur</th>
+                                        <th scope="col" className="px-2.5 py-3.5 text-left text-[10px] font-extrabold uppercase tracking-widest text-gray-400">Billsec</th>
+                                        <th scope="col" className="px-2.5 py-3.5 text-left text-[10px] font-extrabold uppercase tracking-widest text-gray-400">Call Charge</th>
+                                        <th scope="col" className="px-2.5 py-3.5 text-left text-[10px] font-extrabold uppercase tracking-widest text-gray-400">Rec. Charge</th>
+                                        <th scope="col" className="hidden md:table-cell px-2.5 py-3.5 text-left text-[10px] font-extrabold uppercase tracking-widest text-gray-400">Total</th>
+                                        <th scope="col" className="px-2.5 py-3.5 text-left text-[10px] font-extrabold uppercase tracking-widest text-gray-400">Status</th>
                                         {!isSuperAdmin && (
-                                            <th scope="col" className="px-3 py-4 text-left text-[10px] font-extrabold uppercase tracking-widest text-gray-400">Recording</th>
+                                            <th scope="col" className="px-2.5 py-3.5 text-left text-[10px] font-extrabold uppercase tracking-widest text-gray-400">Recording</th>
                                         )}
                                         {!isSuperAdmin && transcriptionEnabled && (
-                                            <th scope="col" className="px-3 py-4 text-left text-[10px] font-extrabold uppercase tracking-widest text-gray-400">Transcript</th>
+                                            <th scope="col" className="sticky right-0 z-10 sticky-transcript-col px-3 py-3.5 text-left text-[10px] font-extrabold uppercase tracking-widest text-gray-500">Transcript</th>
                                         )}
                                     </tr>
                                 </thead>
                                 <tbody className="divide-y divide-gray-100">
                                     {filteredCdrs.map((cdr) => (
                                         <tr key={cdr.id} className="hover:bg-gray-50/80 transition-all group">
-                                            <td className="whitespace-nowrap py-4 pl-4 md:pl-6 pr-3">
+                                            <td className="whitespace-nowrap py-3 pl-4 md:pl-5 pr-2.5">
                                                 <div className="text-sm font-bold text-gray-900">{format(new Date(cdr.timestamp), 'MMM d')}</div>
                                                 <div className="text-[10px] font-bold text-gray-400 uppercase">{format(new Date(cdr.timestamp), 'HH:mm')}</div>
                                             </td>
-                                            <td className="whitespace-nowrap px-3 py-4 text-sm font-bold text-gray-700">{cdr.from}</td>
-                                            <td className="whitespace-nowrap px-3 py-4 text-sm font-bold text-gray-700">{cdr.to}</td>
-                                            <td className="hidden lg:table-cell whitespace-nowrap px-3 py-4 text-sm font-bold text-gray-700">
+                                            <td className="whitespace-nowrap px-2.5 py-3 text-sm font-bold text-gray-700">{cdr.from}</td>
+                                            <td className="whitespace-nowrap px-2.5 py-3 text-sm font-bold text-gray-700">{cdr.to}</td>
+                                            <td className="hidden lg:table-cell whitespace-nowrap px-2.5 py-3 text-sm font-bold text-gray-700">
                                                 <div className="text-sm font-bold text-gray-700">{cdr.destValue || '-'}</div>
                                                 <div className="text-[10px] font-extrabold text-gray-400 uppercase tracking-tighter">{cdr.destType || '-'}</div>
                                             </td>
-                                            <td className="hidden sm:table-cell whitespace-nowrap px-3 py-4 text-sm font-bold text-gray-700">
+                                            <td className="hidden sm:table-cell whitespace-nowrap px-2.5 py-3 text-sm font-bold text-gray-700">
                                                 <span className={`inline-flex items-center gap-1.5 rounded-lg px-2 py-0.5 text-[10px] font-extrabold tracking-tight ${cdr.direction === 'INBOUND'
                                                     ? 'bg-indigo-50 text-indigo-700 ring-1 ring-inset ring-indigo-600/20'
                                                     : 'bg-emerald-50 text-emerald-700 ring-1 ring-inset ring-emerald-600/20'
@@ -670,22 +729,22 @@ const CdrsPage = () => {
                                                     {cdr.direction}
                                                 </span>
                                             </td>
-                                            <td className="whitespace-nowrap px-3 py-4 text-sm font-bold text-gray-600">
+                                            <td className="whitespace-nowrap px-2.5 py-3 text-sm font-bold text-gray-600">
                                                 <div className="text-gray-900">{Math.floor(cdr.duration / 60)}m {cdr.duration % 60}s</div>
                                             </td>
-                                            <td className="whitespace-nowrap px-3 py-4 text-sm font-bold text-gray-600">
+                                            <td className="whitespace-nowrap px-2.5 py-3 text-sm font-bold text-gray-600">
                                                 <div className="text-gray-900">{Math.floor(cdr.billsec / 60)}m {cdr.billsec % 60}s</div>
                                             </td>
-                                            <td className="whitespace-nowrap px-3 py-4 text-sm font-bold text-gray-600">
+                                            <td className="whitespace-nowrap px-2.5 py-3 text-sm font-bold text-gray-600">
                                                 ${Number(cdr.callCost).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 4 })}
                                             </td>
-                                            <td className="whitespace-nowrap px-3 py-4 text-sm font-bold text-gray-600">
+                                            <td className="whitespace-nowrap px-2.5 py-3 text-sm font-bold text-gray-600">
                                                 ${Number(cdr.recordingCost).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 4 })}
                                             </td>
-                                            <td className="hidden md:table-cell whitespace-nowrap px-3 py-4 text-sm font-bold text-gray-600">
+                                            <td className="hidden md:table-cell whitespace-nowrap px-2.5 py-3 text-sm font-bold text-gray-600">
                                                 ${Number(cdr.totalCost).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 4 })}
                                             </td>
-                                            <td className="whitespace-nowrap px-3 py-4">
+                                            <td className="whitespace-nowrap px-2.5 py-3">
                                                 <div className="flex items-center gap-2">
                                                     <div className={`h-2.5 w-2.5 rounded-full ${['answered', 'completed'].includes((cdr.status || '').toLowerCase())
                                                         ? 'bg-emerald-500 shadow-sm shadow-emerald-500/50'
@@ -695,17 +754,17 @@ const CdrsPage = () => {
                                                 </div>
                                             </td>
                                             {!isSuperAdmin && (
-                                                <td className="px-3 py-4">
+                                                <td className="px-2.5 py-3">
                                                     <PlaybackButton uuid={cdr.uuid} cdr={cdr} />
                                                 </td>
                                             )}
                                             {!isSuperAdmin && transcriptionEnabled && (
-                                                <td className="px-3 py-4 whitespace-nowrap">
+                                                <td className="sticky right-0 z-10 sticky-transcript-col px-3 py-3 whitespace-nowrap">
                                                     {cdr.hasRecording || cdr.has_recording ? (
                                                         <button
                                                             type="button"
-                                                            onClick={() => handleOpenTranscript(cdr.uuid)}
-                                                            className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-bold bg-indigo-50 text-indigo-700 hover:bg-indigo-100 border border-indigo-200 transition-all"
+                                                            onClick={() => handleOpenTranscript(cdr)}
+                                                            className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-bold bg-primary-50 text-primary-700 hover:bg-primary-100 border border-primary-200 transition-all shadow-sm"
                                                         >
                                                             <FileText className="w-3.5 h-3.5" />
                                                             View
@@ -747,57 +806,119 @@ const CdrsPage = () => {
                 )}
             </div>
 
-            {transcriptModal.open && (
-                <div className="fixed inset-0 z-50 bg-black/50 backdrop-blur-sm flex items-center justify-center p-4">
-                    <div className="bg-white rounded-2xl shadow-2xl border border-gray-200 max-w-2xl w-full max-h-[80vh] flex flex-col overflow-hidden">
-                        <div className="px-6 py-4 border-b border-gray-100 flex items-center justify-between bg-gray-50/70">
-                            <div>
-                                <h3 className="text-base font-extrabold text-gray-900">Call Transcript</h3>
-                                <p className="text-xs text-gray-500 font-mono">{transcriptModal.callUuid}</p>
-                            </div>
-                            <button
-                                type="button"
-                                onClick={() => setTranscriptModal({ open: false, loading: false, callUuid: null, data: null, error: null })}
-                                className="p-1.5 rounded-lg text-gray-400 hover:text-gray-700 hover:bg-gray-100"
-                            >
-                                <X className="w-5 h-5" />
-                            </button>
-                        </div>
-                        <div className="p-6 overflow-y-auto space-y-3 flex-1">
-                            {transcriptModal.loading ? (
-                                <div className="flex items-center justify-center py-12 text-gray-500 gap-2 text-sm font-semibold">
-                                    <Loader2 className="w-4 h-4 animate-spin text-indigo-600" />
-                                    Loading transcript...
-                                </div>
-                            ) : transcriptModal.error ? (
-                                <p className="text-sm font-semibold text-rose-600">{transcriptModal.error}</p>
-                            ) : !transcriptModal.data?.found ? (
-                                <p className="text-sm text-gray-500 font-medium">No transcript available yet for this call.</p>
-                            ) : transcriptModal.data.processing_status !== 'COMPLETED' ? (
-                                <p className="text-sm text-amber-700 font-semibold">
-                                    Status: {transcriptModal.data.processing_status}
-                                </p>
-                            ) : (
-                                (transcriptModal.data.transcript_json?.segments || []).length > 0 ? (
-                                    transcriptModal.data.transcript_json.segments.map((seg, i) => (
-                                        <div key={i} className="p-3 rounded-xl bg-gray-50 border border-gray-100">
-                                            <div className="flex items-center justify-between text-[11px] font-bold text-gray-500 mb-1">
-                                                <span className="text-indigo-700">{seg.speaker || 'SPEAKER'}</span>
-                                                <span>{Math.floor((seg.start || 0) / 60)}:{String(Math.floor((seg.start || 0) % 60)).padStart(2, '0')}</span>
-                                            </div>
-                                            <p className="text-sm text-gray-800 leading-relaxed">{seg.text}</p>
+            {transcriptModal.open && (() => {
+                const segs = transcriptModal.data?.transcript_json?.segments || [];
+                const hasRoleLabels = segs.some(
+                    s => ['CALLER', 'CALLEE'].includes(String(s?.speaker || '').toUpperCase()) || s?.speaker_role
+                );
+                const callMeta = transcriptModal.callMeta;
+                const callDur = callMeta?.duration ?? transcriptModal.data?.audio_duration_sec;
+
+                return (
+                    <div className="fixed inset-0 z-50 bg-black/50 backdrop-blur-sm flex items-center justify-center p-4">
+                        <div className="bg-white rounded-2xl shadow-2xl border border-gray-200 max-w-4xl w-full max-h-[88vh] flex flex-col overflow-hidden">
+                            <div className="px-6 py-4 border-b border-gray-100 flex items-start justify-between gap-4 bg-gray-50/70">
+                                <div className="space-y-2 min-w-0">
+                                    <div className="flex flex-wrap items-center gap-2">
+                                        <h3 className="text-base font-extrabold text-gray-900">Call Transcript</h3>
+                                        {callMeta?.direction && (
+                                            <span className={`inline-flex items-center gap-1 rounded-lg px-2 py-0.5 text-[10px] font-extrabold tracking-tight ${callMeta.direction === 'INBOUND'
+                                                ? 'bg-indigo-50 text-indigo-700 ring-1 ring-inset ring-indigo-600/20'
+                                                : 'bg-emerald-50 text-emerald-700 ring-1 ring-inset ring-emerald-600/20'
+                                                }`}>
+                                                {callMeta.direction === 'INBOUND' ? <ArrowDownRight className="w-3 h-3" /> : <ArrowUpRight className="w-3 h-3" />}
+                                                {callMeta.direction}
+                                            </span>
+                                        )}
+                                        {callDur != null && (
+                                            <span className="text-[11px] font-bold text-gray-500 bg-white px-2 py-0.5 rounded-md border border-gray-200">
+                                                {Math.floor(Number(callDur) / 60)}m {Math.floor(Number(callDur) % 60)}s
+                                            </span>
+                                        )}
+                                        {transcriptModal.data?.detected_language && (
+                                            <span className="text-[11px] font-bold uppercase text-gray-500 bg-white px-2 py-0.5 rounded-md border border-gray-200">
+                                                {transcriptModal.data.detected_language}
+                                            </span>
+                                        )}
+                                    </div>
+
+                                    {callMeta && (
+                                        <div className="flex flex-wrap items-center gap-2 text-xs">
+                                            <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg font-bold bg-primary-50 text-primary-700 border border-primary-200">
+                                                <ArrowUpRight className="w-3.5 h-3.5" />
+                                                Caller: {callMeta.from || '-'}
+                                            </span>
+                                            <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg font-bold bg-emerald-50 text-emerald-700 border border-emerald-200">
+                                                <ArrowDownRight className="w-3.5 h-3.5" />
+                                                Callee: {callMeta.to || '-'}
+                                            </span>
+                                            <span className="text-[11px] text-gray-400 font-mono truncate">{transcriptModal.callUuid}</span>
                                         </div>
-                                    ))
+                                    )}
+                                    {!callMeta && (
+                                        <p className="text-xs text-gray-500 font-mono">{transcriptModal.callUuid}</p>
+                                    )}
+                                </div>
+                                <button
+                                    type="button"
+                                    onClick={() => setTranscriptModal({ open: false, loading: false, callUuid: null, callMeta: null, data: null, error: null })}
+                                    className="p-1.5 rounded-lg text-gray-400 hover:text-gray-700 hover:bg-gray-100 shrink-0"
+                                >
+                                    <X className="w-5 h-5" />
+                                </button>
+                            </div>
+                            <div className="p-6 overflow-y-auto space-y-3 flex-1">
+                                {transcriptModal.loading ? (
+                                    <div className="flex items-center justify-center py-16 text-gray-500 gap-2 text-sm font-semibold">
+                                        <Loader2 className="w-5 h-5 animate-spin text-primary-600" />
+                                        Loading transcript...
+                                    </div>
+                                ) : transcriptModal.error ? (
+                                    <p className="text-sm font-semibold text-rose-600">{transcriptModal.error}</p>
+                                ) : !transcriptModal.data?.found ? (
+                                    <p className="text-sm text-gray-500 font-medium">No transcript available yet for this call.</p>
+                                ) : transcriptModal.data.processing_status !== 'COMPLETED' ? (
+                                    <p className="text-sm text-amber-700 font-semibold">
+                                        Status: {transcriptModal.data.processing_status}
+                                    </p>
+                                ) : segs.length > 0 ? (
+                                    <>
+                                        {!hasRoleLabels && (
+                                            <div className="flex items-center gap-2 px-3 py-2 rounded-xl bg-slate-50 border border-slate-200 text-xs text-slate-600 font-medium">
+                                                <Info className="w-4 h-4 text-slate-400 shrink-0" />
+                                                Mono / earlier call — speaker labels reflect estimated voice clusters without stereo Caller/Callee separation.
+                                            </div>
+                                        )}
+                                        {segs.map((seg, i) => {
+                                            const spk = getSpeakerPresentation(seg);
+                                            const sec = Math.max(0, Math.floor(seg.start || 0));
+                                            return (
+                                                <div key={i} className={`p-3.5 rounded-xl transition-colors ${spk.cardClass}`}>
+                                                    <div className="flex items-center justify-between gap-2 mb-1.5">
+                                                        <span className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[11px] font-extrabold tracking-tight ${spk.badgeClass}`}>
+                                                            {spk.role === 'caller' && <ArrowUpRight className="w-3 h-3" />}
+                                                            {spk.role === 'callee' && <ArrowDownRight className="w-3 h-3" />}
+                                                            {spk.label}
+                                                        </span>
+                                                        <span className={`text-[11px] font-mono font-bold ${spk.timeClass}`}>
+                                                            {Math.floor(sec / 60)}:{String(sec % 60).padStart(2, '0')}
+                                                        </span>
+                                                    </div>
+                                                    <p className="text-sm text-gray-800 leading-relaxed">{seg.text}</p>
+                                                </div>
+                                            );
+                                        })}
+                                    </>
                                 ) : (
                                     <p className="text-sm text-gray-700 whitespace-pre-wrap">
                                         {transcriptModal.data.transcript_json?.transcript || 'Empty transcript.'}
                                     </p>
-                                )
-                            )}
+                                )}
+                            </div>
                         </div>
                     </div>
-                </div>
-            )}
+                );
+            })()}
         </div>
     );
 };

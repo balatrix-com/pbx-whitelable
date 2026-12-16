@@ -781,3 +781,55 @@ html.dark .react-flow__attribution {
   background: rgba(0, 0, 0, 0.6) !important;
   color: #64748b !important;
 }
+
+/* Sticky Transcript column opaque surfaces (light + dark) */
+thead .sticky-transcript-col {
+  background-color: #f9fafb;
+  border-left: 1px solid #e5e7eb;
+  box-shadow: -6px 0 12px -6px rgba(15, 23, 42, 0.08);
+}
+
+tbody .sticky-transcript-col {
+  background-color: #ffffff;
+  border-left: 1px solid #f3f4f6;
+  box-shadow: -6px 0 12px -6px rgba(15, 23, 42, 0.06);
+}
+
+tbody tr:hover .sticky-transcript-col {
+  background-color: #f8fafc;
+}
+
+html.dark thead .sticky-transcript-col {
+  background-color: #08090d !important;
+  border-left: 1px solid rgba(255, 255, 255, 0.08) !important;
+  box-shadow: -6px 0 14px -4px rgba(0, 0, 0, 0.65) !important;
+}
+
+html.dark tbody .sticky-transcript-col {
+  background-color: #0c0d12 !important;
+  border-left: 1px solid rgba(255, 255, 255, 0.08) !important;
+  box-shadow: -6px 0 14px -4px rgba(0, 0, 0, 0.65) !important;
+}
+
+html.dark tbody tr:hover .sticky-transcript-col {
+  background-color: #141829 !important;
+}
+
+/* Transcript Caller vs Callee dark-mode bubble contrast */
+html.dark .transcript-card-caller {
+  background-color: rgba(99, 102, 241, 0.12) !important;
+  border-color: rgba(129, 140, 248, 0.25) !important;
+  border-left-color: #818cf8 !important;
+}
+
+html.dark .transcript-card-callee {
+  background-color: rgba(16, 185, 129, 0.12) !important;
+  border-color: rgba(52, 211, 153, 0.25) !important;
+  border-left-color: #34d399 !important;
+}
+
+html.dark .transcript-card-fallback-2 {
+  background-color: rgba(245, 158, 11, 0.12) !important;
+  border-color: rgba(251, 191, 36, 0.25) !important;
+  border-left-color: #fbbf24 !important;
+}
